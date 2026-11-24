@@ -1,0 +1,45 @@
+# Copyright (c) 2025-2026 Abdesattar Kalache <abdesattar.kalache@tuni.fi>
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# An EXTRAS directory for gem5:
+#
+#   scons build/X86_CHI/gem5.opt EXTRAS=<this directory>
+#
+# SCC_INCLUDE (environment) is the SCC headers' directory, for the CHI TLM2
+# extensions; default ~/fedora/scc_install_questa/include.
+#
+# chi_vip/gem5_hnf/relink.sh makes the same binary from an existing build
+# without touching it.
+
+Import('*')
+
+import os
+
+if env['CONF'].get('RUBY_PROTOCOL_CHI', False) and env['CONF']['USE_SYSTEMC']:
+    here = Dir('.').srcnode().abspath
+    scc = os.environ.get('SCC_INCLUDE', os.path.expanduser(
+        '~/fedora/scc_install_questa/include'))
+    env.Append(CPPPATH=[here, os.path.join(here, '../ipc')])
+    # After gem5's own: SCC must see gem5's <tlm>, not another SystemC's.
+    env.Append(CCFLAGS=['-idirafter', scc])
+    SimObject('RnfTlmChannel.py', sim_objects=[
+        'RnfTlmChannel', 'ChiShmHome', 'ChiTlmMonitor'])
+    SimObject('RtlHomeProxy.py', sim_objects=['RtlHomeProxy', 'FuncProbe'])
+    Source('RnfTlmChannel.cc')
+    Source('ChiShmHome.cc')
+    Source('ChiTlmMonitor.cc')
+    Source('RtlHomeProxy.cc')
+    DebugFlag('RtlHome')
