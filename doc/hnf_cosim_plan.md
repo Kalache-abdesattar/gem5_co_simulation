@@ -6,7 +6,7 @@
 > the config (`config/chi/chi_rtl_hnf.py`), programs and runners
 > (`chi_vip/test/hnf_programs`). `scripts/cosim.sh gem5 ...` in chi-hnf runs
 > both sides. gem5's Ruby random tester (`--tester N`, `--rni K` for cacheless
-> RN-Fs) finds one hang of the RTL under load, open: chi-hnf
+> RN-Fs) found one hang of the RTL under load, since fixed: chi-hnf
 > `verification/cosim/KNOWN_ISSUES.md`. Not done: far atomics (gem5 carries them
 > as functions, not opcodes), the HN-F under gem5's HN-F (step 6), PARSEC.
 
@@ -105,14 +105,19 @@ carries the target node in its `tgt_id` field, as the existing one does.
   (`chi_hnf_ipc.hh`). This is stricter than the RN-F work's barrier, where a
   side may be up to a quantum ahead and sees a record when it finds it.
 - **Ordering:** FIFO per channel kind, as a CHI link; none across kinds.
-- **Flow control:** ring capacity only. L-credits stay where they belong, at
-  the pins: the Questa adapter runs the credited links to the HN-F.
+- **Flow control:** towards the HN-F, ring capacity only; what the HN-F's
+  L-Credits hold back waits in the Questa adapter. From the HN-F, each RN-F has
+  a few slots per channel (`--rn-slots`, 4), as has the SN-F in gem5
+  (`--sn-slots`): the adapter takes a flit off a link only into a free one, so
+  otherwise the HN-F gets no L-Credits and its queues fill. A slot goes with the
+  Ruby message made of the flit and is freed when the cache takes that out of
+  its buffer; a `HnfCrd` record says so, with a time like any other.
 - **TLM2 view:** the channel is one set of TLM2 sockets, all RN-Fs on it, in
   gem5 (its own SystemC kernel):
 
 ```
  RtlHomeProxy ── RnfTlmChannel ══ sockets ══ ChiShmHome ── shm ── Questa
- (Ruby CHI)      req crsp cdat  ──►                         rings, barrier
+ (Ruby CHI)      req crsp cdat crd ──►                      rings, barrier
                  rsp dat snp    ◄──
                  mreq mwdat     ◄──   the SN-F leg, with the
                  mrsp mrdat     ──►   memory in gem5
@@ -334,7 +339,7 @@ test of steps 2 to 4 runs in both, and a difference points to the SN-F leg.
 | 2 | the SN-F leg, mode `gem5` (§4.1) | done |
 | 3 | 2 to 4 RN-Fs: RISC-V `mt_*`, `ds_*`, `app_*`, `bm_*`, a sample of the litmus tests, O3 and tiny caches too; x86 `mt_plain` | done, both modes. Known failures that are not the co-simulation's: `ds_fraser` (fails on whisper), `test_07_lrsc_stress` (fails on gem5's own home node), litmus `MP_fence_rw_rw_si1` (never ends, on either) |
 | 4 | functional accesses (§5.5), SE-mode programs (`st_io`) | done; PARSEC not |
-| 5 | gem5's Ruby random tester, cacheless RN-Fs, HN-F retries, quanta, clocks, loose mode, DRAM, SN-F stress | done; finds the RTL's hang |
+| 5 | gem5's Ruby random tester, cacheless RN-Fs, HN-F retries, quanta, clocks, loose mode, DRAM, SN-F stress | done; found a hang of the RTL, since fixed |
 | 6 | the HN-F below gem5's HN-F (`Root = 0`) | not done |
 
 gem5 needs RISC-V's L1 data caches to send evictions (`send_evictions`), which
