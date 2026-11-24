@@ -611,12 +611,38 @@ RtlHomeProxy::put(MessageBuffer *b, MsgPtr m)
                m_ruby_system->getWarmupEnabled());
 }
 
+RtlHomeProxy::Slot
+RtlHomeProxy::slot(int nid, HnfSlotCh ch)
+{
+    return Slot(new SlotHold{*this, nid, ch});
+}
+
+void
+RtlHomeProxy::freeSlot(int nid, HnfSlotCh ch)
+{
+    HnfCrd m{};
+    m.nid = nid;
+    m.ch = ch;
+    m.count = 1;
+    channel.sendCrd(m);
+}
+
+template <typename M>
+std::shared_ptr<M>
+RtlHomeProxy::makeMsg(Slot s)
+{
+    return std::shared_ptr<M>(new M(curTick(), cacheLineSize, m_ruby_system),
+                              [s](M *m) mutable {
+                                  delete m;
+                                  s.reset();
+                              });
+}
+
 void
 RtlHomeProxy::toRsp(Rnf &r, CHIResponseType type, Addr line, int dbid,
-                    bool stale)
+                    bool stale, Slot s)
 {
-    auto m = std::make_shared<CHIResponseMsg>(curTick(), cacheLineSize,
-                                              m_ruby_system);
+    auto m = makeMsg<CHIResponseMsg>(std::move(s));
     m->setaddr(line);
     m->settype(type);
     m->setresponder(m_machineID);
@@ -630,11 +656,11 @@ RtlHomeProxy::toRsp(Rnf &r, CHIResponseType type, Addr line, int dbid,
 
 // A credit for a refused request: gem5's cache may send it again.
 void
-RtlHomeProxy::grant(Rnf &r, Txn &t)
+RtlHomeProxy::grant(Rnf &r, Txn &t, Slot s)
 {
     t.refused = false;
     t.granted = true;
-    toRsp(r, CHIResponseType_PCrdGrant, t.line, 0, false);
+    toRsp(r, CHIResponseType_PCrdGrant, t.line, 0, false, std::move(s));
 }
 
 void
@@ -644,6 +670,7 @@ RtlHomeProxy::recvRsp(const HnfRsp &m)
     panic_if(n == rnfOfNid.end(), "%s: a response for node %d", name(),
              m.f.tgt_id);
     Rnf &r = rnfs[n->second];
+    Slot s = slot(r.nid, HNF_CH_RSP);
     DPRINTF(RtlHome, "rsp RN-F %d txn %d opcode %d resp %d dbid %d\n", r.nid,
             m.f.txn_id, m.f.opcode, m.f.resp, m.f.db_id);
 
@@ -656,7 +683,7 @@ RtlHomeProxy::recvRsp(const HnfRsp &m)
                 (!best || x.second.seq < best->seq))
                 best = &x.second;
         if (best)
-            grant(r, *best);
+            grant(r, *best, s);
         else
             r.earlyGrants[m.f.pcrd_type]++;
         return;
@@ -673,10 +700,10 @@ RtlHomeProxy::recvRsp(const HnfRsp &m)
         pstats.retries++;
         t.refused = true;
         t.pcrdType = m.f.pcrd_type;
-        toRsp(r, CHIResponseType_RetryAck, t.line, 0, false);
+        toRsp(r, CHIResponseType_RetryAck, t.line, 0, false, s);
         if (r.earlyGrants[t.pcrdType] > 0) {
             r.earlyGrants[t.pcrdType]--;
-            grant(r, t);
+            grant(r, t, nullptr);       // its flit has come and gone
         }
         break;
 
@@ -690,17 +717,17 @@ RtlHomeProxy::recvRsp(const HnfRsp &m)
             t.wantAck = true;
             t.dbid = m.f.db_id;
             t.dataTgt = m.f.src_id;
-            toRsp(r, CHIResponseType_Comp_UC, t.line, m.f.db_id, stale);
+            toRsp(r, CHIResponseType_Comp_UC, t.line, m.f.db_id, stale, s);
         } else if (t.type == CHIRequestType_Evict) {
             toRsp(r, CHIResponseType_Comp_I, t.line, m.f.db_id,
-                  c == Copy::I);
+                  c == Copy::I, s);
             r.copy[t.line] = Copy::I;
             endTxn(r, m.f.txn_id);
         } else {
             panic_if(!isWriteUnique(t.type), "%s: Comp for %s", name(),
                      CHIRequestType_to_string(t.type));
             t.compDone = true;
-            toRsp(r, CHIResponseType_Comp, t.line, m.f.db_id, false);
+            toRsp(r, CHIResponseType_Comp, t.line, m.f.db_id, false, s);
             if (t.dataDone)
                 endTxn(r, m.f.txn_id);
         }
@@ -716,14 +743,14 @@ RtlHomeProxy::recvRsp(const HnfRsp &m)
                      "%s: DBIDResp for a CopyBack", name());
             // It was Unique when it was sent; a snoop since has made it stale.
             toRsp(r, CHIResponseType_CompDBIDResp, t.line, m.f.db_id,
-                  c != Copy::U);
+                  c != Copy::U, s);
         } else {
             panic_if(!isWriteUnique(t.type), "%s: a DBID for %s", name(),
                      CHIRequestType_to_string(t.type));
             t.compDone = m.f.opcode == RSP_CompDBIDResp;
             toRsp(r, t.compDone ? CHIResponseType_CompDBIDResp
                                 : CHIResponseType_DBIDResp,
-                  t.line, m.f.db_id, false);
+                  t.line, m.f.db_id, false, s);
         }
         break;
 
@@ -768,8 +795,7 @@ RtlHomeProxy::recvDat(const HnfDat &m)
       default:
         panic("%s: CompData with Resp %d", name(), m.f.resp);
     }
-    auto msg = std::make_shared<CHIDataMsg>(curTick(), cacheLineSize,
-                                            m_ruby_system);
+    auto msg = makeMsg<CHIDataMsg>(slot(r.nid, HNF_CH_DAT));
     msg->setaddr(t.line);
     msg->settype(type);
     msg->setresponder(m_machineID);
@@ -813,6 +839,7 @@ RtlHomeProxy::recvSnp(const HnfSnp &m)
     DPRINTF(RtlHome, "snp RN-F %d txn %d opcode %d %#x\n", r.nid, m.f.txn_id,
             m.f.opcode, line);
     pstats.snoops++;
+    Slot hold = slot(r.nid, HNF_CH_REQ);
     Snoop s;
     s.txn = m.f.txn_id;
     s.opcode = m.f.opcode;
@@ -860,8 +887,7 @@ RtlHomeProxy::recvSnp(const HnfSnp &m)
         return;
     }
     r.snoops[line] = s;
-    auto msg = std::make_shared<CHIRequestMsg>(curTick(), cacheLineSize,
-                                               m_ruby_system);
+    auto msg = makeMsg<CHIRequestMsg>(std::move(hold));
     msg->setaddr(line);
     msg->setaccAddr(line);
     msg->setaccSize(cacheLineSize);
@@ -905,8 +931,7 @@ RtlHomeProxy::recvMemReq(const HnfReq &q)
     memTxns.push_back(t);
     (wr ? pstats.memWrites : pstats.memReads)++;
 
-    auto msg = std::make_shared<CHIRequestMsg>(curTick(), cacheLineSize,
-                                               m_ruby_system);
+    auto msg = makeMsg<CHIRequestMsg>(slot(snfNid, HNF_CH_REQ));
     msg->setaddr(t.line);
     msg->setaccAddr(t.line);
     msg->setaccSize(cacheLineSize);
@@ -977,8 +1002,7 @@ RtlHomeProxy::recvMemDat(const HnfDat &d)
         for (int i = first; i < first + BEAT; ++i)
             panic_if(!d.f.be[i], "%s: a hole in a full line to memory",
                      name());
-        auto msg = std::make_shared<CHIDataMsg>(curTick(), cacheLineSize,
-                                                m_ruby_system);
+        auto msg = makeMsg<CHIDataMsg>(slot(snfNid, HNF_CH_DAT));
         msg->setaddr(t->line);
         msg->settype(CHIDataType_NCBWrData);
         msg->setresponder(m_machineID);

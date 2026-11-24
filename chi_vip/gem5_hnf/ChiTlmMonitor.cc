@@ -47,7 +47,7 @@ ChiTlmMonitor::ChiTlmMonitor(const ChiTlmMonitorParams &p,
                              const sc_core::sc_module_name &name)
     : sc_core::sc_module(name)
 {
-    for (const char *w : {"req", "crsp", "cdat", "mrsp", "mrdat"})
+    for (const char *w : {"req", "crsp", "cdat", "crd", "mrsp", "mrdat"})
         links[w] = std::make_unique<Link>(*this, p.name, w, true);
     for (const char *w : {"rsp", "dat", "snp", "mreq", "mwdat"})
         links[w] = std::make_unique<Link>(*this, p.name, w, false);
@@ -80,6 +80,11 @@ ChiTlmMonitor::look(const Link &l, const Payload &gp)
         HnfSnp m;
         panic_if(!toSnp(gp, 0, m), "%s: not a SNP", name());
         src = m.f.src_id; tgt = m.f.tgt_id; txn = m.f.txn_id; op = m.f.opcode;
+    } else if (l.what == "crd") {
+        HnfCrd m;
+        panic_if(!toCrd(gp, 0, m), "%s: not a CRD", name());
+        counts[m.nid]["crd"] += m.count;
+        return;
     } else if (l.what == "rsp" || l.what == "crsp" || l.what == "mrsp") {
         HnfRsp m;
         panic_if(!toRsp(gp, 0, m), "%s: not a RSP", name());

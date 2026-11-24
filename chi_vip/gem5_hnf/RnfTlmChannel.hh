@@ -20,7 +20,8 @@
 // the RTL HN-F.
 //
 // Transport is blocking and takes no time: the other side keeps the channel's
-// timing. Flits to gem5 may come at any time; one is acted on in the call.
+// timing. Flits to gem5 may come at any time; one is acted on in the call. Each
+// has taken a slot of its node's, and `crd` says when that is free again.
 
 #ifndef __CHI_VIP_RNF_TLM_CHANNEL_HH__
 #define __CHI_VIP_RNF_TLM_CHANNEL_HH__
@@ -63,6 +64,7 @@ class RnfTlmChannel : public sc_core::sc_module
     void sendReq(const chi_tlm::HnfReq &m);
     void sendRsp(const chi_tlm::HnfRsp &m);
     void sendDat(const chi_tlm::HnfDat &m);
+    void sendCrd(const chi_tlm::HnfCrd &m);
     void sendMemRsp(const chi_tlm::HnfRsp &m);
     void sendMemDat(const chi_tlm::HnfDat &m);
 
@@ -75,10 +77,10 @@ class RnfTlmChannel : public sc_core::sc_module
 
     User *user = nullptr;
 
-    Initiator req, crsp, cdat, mrsp, mrdat;
+    Initiator req, crsp, cdat, crd, mrsp, mrdat;
     Target rsp, dat, snp, mreq, mwdat;
     sc_gem5::TlmInitiatorWrapper<Width> reqPort, crspPort, cdatPort,
-        mrspPort, mrdatPort;
+        crdPort, mrspPort, mrdatPort;
     sc_gem5::TlmTargetWrapper<Width> rspPort, datPort, snpPort, mreqPort,
         mwdatPort;
 

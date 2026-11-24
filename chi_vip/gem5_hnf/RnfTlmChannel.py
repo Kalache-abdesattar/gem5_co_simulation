@@ -43,6 +43,7 @@ class RnfTlmChannel(SystemC_ScModule):
     req = TlmInitiatorSocket(WIDTH, "REQ")
     crsp = TlmInitiatorSocket(WIDTH, "RSP: CompAck, SnpResp")
     cdat = TlmInitiatorSocket(WIDTH, "DAT: write data, SnpRespData")
+    crd = TlmInitiatorSocket(WIDTH, "slots freed, for the flits from it")
     # from it
     rsp = TlmTargetSocket(WIDTH, "RSP")
     dat = TlmTargetSocket(WIDTH, "DAT: CompData")
@@ -70,6 +71,7 @@ class ChiShmHome(SystemC_ScModule):
     req = TlmTargetSocket(WIDTH, "REQ")
     crsp = TlmTargetSocket(WIDTH, "RSP: CompAck, SnpResp")
     cdat = TlmTargetSocket(WIDTH, "DAT: write data, SnpRespData")
+    crd = TlmTargetSocket(WIDTH, "slots freed")
     rsp = TlmInitiatorSocket(WIDTH, "RSP")
     dat = TlmInitiatorSocket(WIDTH, "DAT: CompData")
     snp = TlmInitiatorSocket(WIDTH, "SNP")
@@ -92,6 +94,10 @@ class ChiShmHome(SystemC_ScModule):
     latency_ps = Param.UInt64(
         10000, "Channel latency each way, at least a quantum"
     )
+    # How many flits from the HN-F may be on their way to, or waiting at, each
+    # RN-F (SNP, RSP, DAT) and gem5's SN-F (REQ, none, DAT); 0: no limit.
+    rn_slots = VectorParam.UInt32([4, 4, 4], "per RN-F: SNP, RSP, DAT")
+    sn_slots = VectorParam.UInt32([4, 0, 4], "of the SN-F: REQ, -, DAT")
     snf_rd_latency = Param.UInt32(40, "SN-F in the simulator, HN-F clocks")
     snf_wr_latency = Param.UInt32(20, "SN-F in the simulator, HN-F clocks")
     snf_outstanding = Param.UInt32(32, "SN-F in the simulator")
@@ -115,6 +121,8 @@ class ChiTlmMonitor(SystemC_ScModule):
     crsp_out = TlmInitiatorSocket(WIDTH, "CRSP")
     cdat_in = TlmTargetSocket(WIDTH, "CDAT")
     cdat_out = TlmInitiatorSocket(WIDTH, "CDAT")
+    crd_in = TlmTargetSocket(WIDTH, "CRD")
+    crd_out = TlmInitiatorSocket(WIDTH, "CRD")
     mrsp_in = TlmTargetSocket(WIDTH, "MRSP")
     mrsp_out = TlmInitiatorSocket(WIDTH, "MRSP")
     mrdat_in = TlmTargetSocket(WIDTH, "MRDAT")

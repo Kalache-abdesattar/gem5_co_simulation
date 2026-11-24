@@ -28,6 +28,9 @@
 //   DAT   chi_data_extension: cmn, dat     data and byte enables of the flit
 //                                          (from DataID * 16 in the line);
 //                                          the address is not used
+//   CRD   chi_credit_extension, chi_ctrl_extension: cmn.src_id the node
+//                                          slots freed: type REQ for SNP (or an
+//                                          SN-F's REQ), RESP, DATA
 //
 // The flits are chi_hnf_ipc.hh's records.
 
@@ -287,6 +290,43 @@ toDat(const Payload &gp, uint64_t ps, HnfDat &m)
         m.f.be[first + i] =
             !be || be[i % gp.get_byte_enable_length()] ? 0xff : 0;
     m.poison = d.get_poison() << (m.f.data_id * 2);
+    return true;
+}
+
+struct CrdCarrier : Carrier<chi::chi_credit_extension>
+{
+    chi::chi_ctrl_extension node;
+
+    explicit CrdCarrier(const HnfCrd &m)
+    {
+        static const chi::credit_type_e types[] = {
+            chi::credit_type_e::REQ, chi::credit_type_e::RESP,
+            chi::credit_type_e::DATA};
+        ext.type = types[m.ch];
+        ext.count = m.count;
+        node.cmn.set_src_id(m.nid);
+        gp.set_extension(&node);
+    }
+    ~CrdCarrier() { gp.clear_extension<chi::chi_ctrl_extension>(); }
+};
+
+inline bool
+toCrd(const Payload &gp, uint64_t ps, HnfCrd &m)
+{
+    auto *e = gp.get_extension<chi::chi_credit_extension>();
+    auto *n = gp.get_extension<chi::chi_ctrl_extension>();
+    if (!e || !n)
+        return false;
+    m = HnfCrd{};
+    m.ps = ps;
+    m.nid = n->cmn.get_src_id();
+    m.count = e->count;
+    switch (e->type) {
+      case chi::credit_type_e::REQ:  m.ch = HNF_CH_REQ; break;
+      case chi::credit_type_e::RESP: m.ch = HNF_CH_RSP; break;
+      case chi::credit_type_e::DATA: m.ch = HNF_CH_DAT; break;
+      default: return false;
+    }
     return true;
 }
 

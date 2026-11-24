@@ -26,11 +26,12 @@ using namespace chi_tlm;
 RnfTlmChannel::RnfTlmChannel(const RnfTlmChannelParams &p,
                              const sc_core::sc_module_name &name)
     : sc_core::sc_module(name),
-      req("req"), crsp("crsp"), cdat("cdat"), mrsp("mrsp"), mrdat("mrdat"),
-      rsp("rsp"), dat("dat"), snp("snp"), mreq("mreq"), mwdat("mwdat"),
+      req("req"), crsp("crsp"), cdat("cdat"), crd("crd"), mrsp("mrsp"),
+      mrdat("mrdat"), rsp("rsp"), dat("dat"), snp("snp"), mreq("mreq"), mwdat("mwdat"),
       reqPort(req, p.name + ".req", InvalidPortID),
       crspPort(crsp, p.name + ".crsp", InvalidPortID),
       cdatPort(cdat, p.name + ".cdat", InvalidPortID),
+      crdPort(crd, p.name + ".crd", InvalidPortID),
       mrspPort(mrsp, p.name + ".mrsp", InvalidPortID),
       mrdatPort(mrdat, p.name + ".mrdat", InvalidPortID),
       rspPort(rsp, p.name + ".rsp", InvalidPortID),
@@ -52,6 +53,7 @@ RnfTlmChannel::gem5_getPort(const std::string &if_name, int idx)
     if (if_name == "req")   return reqPort;
     if (if_name == "crsp")  return crspPort;
     if (if_name == "cdat")  return cdatPort;
+    if (if_name == "crd")   return crdPort;
     if (if_name == "mrsp")  return mrspPort;
     if (if_name == "mrdat") return mrdatPort;
     if (if_name == "rsp")   return rspPort;
@@ -76,6 +78,7 @@ RnfTlmChannel::send(Initiator &s, Payload &gp)
 void RnfTlmChannel::sendReq(const HnfReq &m) { ReqCarrier c(m); send(req, c.gp); }
 void RnfTlmChannel::sendRsp(const HnfRsp &m) { RspCarrier c(m); send(crsp, c.gp); }
 void RnfTlmChannel::sendDat(const HnfDat &m) { DatCarrier c(m); send(cdat, c.gp); }
+void RnfTlmChannel::sendCrd(const HnfCrd &m) { CrdCarrier c(m); send(crd, c.gp); }
 void RnfTlmChannel::sendMemRsp(const HnfRsp &m) { RspCarrier c(m); send(mrsp, c.gp); }
 void RnfTlmChannel::sendMemDat(const HnfDat &m) { DatCarrier c(m); send(mrdat, c.gp); }
 

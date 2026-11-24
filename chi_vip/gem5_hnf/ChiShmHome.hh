@@ -18,12 +18,15 @@
 // RnfTlmChannel's sockets, over the shared memory of chi_hnf_ipc.hh to the
 // simulator that runs it. It keeps the channel's time: a flit is seen
 // latency_ps after it was sent, and at each multiple of the quantum the two
-// simulators wait for each other.
+// simulators wait for each other. What comes from the HN-F is counted against
+// the slots of the node it is for (chi_hnf_ipc.hh).
 
 #ifndef __CHI_VIP_CHI_SHM_HOME_HH__
 #define __CHI_VIP_CHI_SHM_HOME_HH__
 
+#include <array>
 #include <deque>
+#include <map>
 #include <string>
 
 #include "chi_tlm_flits.hh"
@@ -66,16 +69,17 @@ class ChiShmHome : public sc_core::sc_module
     bool finished = false;
     int result = 0;
 
-    Target req, crsp, cdat, mrsp, mrdat;
+    Target req, crsp, cdat, crd, mrsp, mrdat;
     Initiator rsp, dat, snp, mreq, mwdat;
-    sc_gem5::TlmTargetWrapper<Width> reqPort, crspPort, cdatPort, mrspPort,
-        mrdatPort;
+    sc_gem5::TlmTargetWrapper<Width> reqPort, crspPort, cdatPort, crdPort,
+        mrspPort, mrdatPort;
     sc_gem5::TlmInitiatorWrapper<Width> rspPort, datPort, snpPort, mreqPort,
         mwdatPort;
 
     void reqIn(chi_tlm::Payload &gp, sc_core::sc_time &t);
     void crspIn(chi_tlm::Payload &gp, sc_core::sc_time &t);
     void cdatIn(chi_tlm::Payload &gp, sc_core::sc_time &t);
+    void crdIn(chi_tlm::Payload &gp, sc_core::sc_time &t);
     void mrspIn(chi_tlm::Payload &gp, sc_core::sc_time &t);
     void mrdatIn(chi_tlm::Payload &gp, sc_core::sc_time &t);
 
@@ -84,6 +88,11 @@ class ChiShmHome : public sc_core::sc_module
     std::deque<chi_tlm::HnfDat> qDat, qMwdat;
     std::deque<chi_tlm::HnfSnp> qSnp;
     std::deque<chi_tlm::HnfReq> qMreq;
+
+    // Slots taken, by node and channel: a flit of the HN-F's takes one when it
+    // is seen here, though it has had it since it left its link.
+    std::map<int, std::array<uint32_t, chi_tlm::HNF_NUM_CH>> taken;
+    void take(int nid, chi_tlm::HnfSlotCh ch);
 
     sc_core::sc_event barrierEvent, deliverEvent;
     void barrier();

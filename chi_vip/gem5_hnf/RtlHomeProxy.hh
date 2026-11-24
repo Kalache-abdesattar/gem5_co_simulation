@@ -33,6 +33,10 @@
 //    they have Shared, and want to be told if a request became stale by a
 //    snoop. So what each has of each line is tracked, from what it is given
 //    and what it answers; snoops it could not answer are answered for it.
+//  - their input buffers take any number of messages. Every flit from the HN-F
+//    has taken a slot (chi_hnf_ipc.hh); it goes with the message made of the
+//    flit, and is freed when the cache takes that out of its buffer, or at once
+//    if no message is made.
 //  - a PCrdGrant is for an address, where CHI's is for the node: it goes to
 //    the oldest request of that RN-F refused with its PCrdType.
 //
@@ -48,6 +52,7 @@
 #include <deque>
 #include <list>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -181,14 +186,28 @@ class RtlHomeProxy : public CHIGenericController, public RnfTlmChannel::User
     void pushDat(Rnf &r, int opcode, int txn, int tgt, int resp, Addr line,
                  int first, const Line &d, const std::array<bool, 64> *be);
 
+    // A flit's slot: freed when the last reference goes.
+    struct SlotHold
+    {
+        RtlHomeProxy &p;
+        int nid;
+        chi_ipc::HnfSlotCh ch;
+        ~SlotHold() { p.freeSlot(nid, ch); }
+    };
+    using Slot = std::shared_ptr<SlotHold>;
+    Slot slot(int nid, chi_ipc::HnfSlotCh ch);
+    void freeSlot(int nid, chi_ipc::HnfSlotCh ch);
+    // A message that keeps its flit's slot for as long as it exists.
+    template <typename M> std::shared_ptr<M> makeMsg(Slot s);
+
     void answerSnoop(Rnf &r, Addr line, const Snoop &s, int resp);
-    void grant(Rnf &r, Txn &t);
+    void grant(Rnf &r, Txn &t, Slot s);
     void sendWriteData(Rnf &r, Txn &t);
 
     // To a Ruby buffer, at the next clock edge: a flit may come between two.
     void put(MessageBuffer *b, MsgPtr m);
     void toRsp(Rnf &r, CHI::CHIResponseType type, Addr line, int dbid,
-               bool stale);
+               bool stale, Slot s);
 
     // ---- the home image ------------------------------------------------------------
     std::unordered_map<Addr, Line> home;

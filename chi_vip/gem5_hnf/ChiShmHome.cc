@@ -37,11 +37,12 @@ ChiShmHome::ChiShmHome(const ChiShmHomeParams &p,
                        const sc_core::sc_module_name &name)
     : sc_core::sc_module(name), params(p), quantum(p.quantum_ps),
       latency(p.latency_ps),
-      req("req"), crsp("crsp"), cdat("cdat"), mrsp("mrsp"), mrdat("mrdat"),
-      rsp("rsp"), dat("dat"), snp("snp"), mreq("mreq"), mwdat("mwdat"),
+      req("req"), crsp("crsp"), cdat("cdat"), crd("crd"), mrsp("mrsp"),
+      mrdat("mrdat"), rsp("rsp"), dat("dat"), snp("snp"), mreq("mreq"), mwdat("mwdat"),
       reqPort(req, p.name + ".req", InvalidPortID),
       crspPort(crsp, p.name + ".crsp", InvalidPortID),
       cdatPort(cdat, p.name + ".cdat", InvalidPortID),
+      crdPort(crd, p.name + ".crd", InvalidPortID),
       mrspPort(mrsp, p.name + ".mrsp", InvalidPortID),
       mrdatPort(mrdat, p.name + ".mrdat", InvalidPortID),
       rspPort(rsp, p.name + ".rsp", InvalidPortID),
@@ -56,10 +57,13 @@ ChiShmHome::ChiShmHome(const ChiShmHomeParams &p,
              "%s: the channel latency must be at least the quantum", p.name);
     fatal_if(sim_clock::Frequency != 1000000000000ULL,
              "%s: a tick must be a picosecond", p.name);
+    fatal_if(p.rn_slots.size() != HNF_NUM_CH || p.sn_slots.size() != HNF_NUM_CH,
+             "%s: slots are for three channels", p.name);
 
     req.register_b_transport(this, &ChiShmHome::reqIn);
     crsp.register_b_transport(this, &ChiShmHome::crspIn);
     cdat.register_b_transport(this, &ChiShmHome::cdatIn);
+    crd.register_b_transport(this, &ChiShmHome::crdIn);
     mrsp.register_b_transport(this, &ChiShmHome::mrspIn);
     mrdat.register_b_transport(this, &ChiShmHome::mrdatIn);
 
@@ -83,6 +87,7 @@ ChiShmHome::gem5_getPort(const std::string &if_name, int idx)
     if (if_name == "req")   return reqPort;
     if (if_name == "crsp")  return crspPort;
     if (if_name == "cdat")  return cdatPort;
+    if (if_name == "crd")   return crdPort;
     if (if_name == "mrsp")  return mrspPort;
     if (if_name == "mrdat") return mrdatPort;
     if (if_name == "rsp")   return rspPort;
@@ -135,6 +140,10 @@ ChiShmHome::end_of_elaboration()
     shm->snf_outstanding = p.snf_outstanding;
     shm->snf_stress = p.snf_stress;
     shm->snf_seed = p.snf_seed;
+    for (int c = 0; c < HNF_NUM_CH; ++c) {
+        shm->rn_slots[c] = p.rn_slots[c];
+        shm->sn_slots[c] = p.sn_slots[c];
+    }
 
     // The backing store's ranges, if it is a file.
     const std::string &store = p.system->params().shared_backstore;
@@ -220,30 +229,47 @@ ChiShmHome::deliver()
     const uint64_t n = now();
     while (!qRsp.empty() && due(qRsp.front().ps) <= n) {
         RspCarrier c(qRsp.front());
+        take(qRsp.front().f.tgt_id, HNF_CH_RSP);
         qRsp.pop_front();
         send(rsp, c.gp);
     }
     while (!qDat.empty() && due(qDat.front().ps) <= n) {
         DatCarrier c(qDat.front());
+        take(qDat.front().f.tgt_id, HNF_CH_DAT);
         qDat.pop_front();
         send(dat, c.gp);
     }
     while (!qSnp.empty() && due(qSnp.front().ps) <= n) {
         SnpCarrier c(qSnp.front());
+        take(qSnp.front().f.tgt_id, HNF_CH_REQ);
         qSnp.pop_front();
         send(snp, c.gp);
     }
     while (!qMreq.empty() && due(qMreq.front().ps) <= n) {
         ReqCarrier c(qMreq.front());
+        take(params.snf_nid, HNF_CH_REQ);
         qMreq.pop_front();
         send(mreq, c.gp);
     }
     while (!qMwdat.empty() && due(qMwdat.front().ps) <= n) {
         DatCarrier c(qMwdat.front());
+        take(params.snf_nid, HNF_CH_DAT);
         qMwdat.pop_front();
         send(mwdat, c.gp);
     }
     scheduleDelivery();
+}
+
+// A flit of the HN-F's for a node: there must have been a slot for it.
+void
+ChiShmHome::take(int nid, HnfSlotCh ch)
+{
+    const auto &slots = nid == params.snf_nid ? params.sn_slots
+                                              : params.rn_slots;
+    const uint32_t n = ++taken[nid][ch];
+    panic_if(slots[ch] && n > slots[ch],
+             "%s: %d flits on channel %d for node %d, which has %d slots",
+             name(), n, ch, nid, slots[ch]);
 }
 
 void
@@ -276,6 +302,23 @@ CHI_TLM_IN(crspIn, HnfRsp, toRsp, g2q_rsp)
 CHI_TLM_IN(cdatIn, HnfDat, toDat, g2q_dat)
 CHI_TLM_IN(mrspIn, HnfRsp, toRsp, g2q_mrsp)
 CHI_TLM_IN(mrdatIn, HnfDat, toDat, g2q_mdat)
+
+// Slots freed.
+void
+ChiShmHome::crdIn(Payload &gp, sc_core::sc_time &t)
+{
+    HnfCrd m;
+    if (!toCrd(gp, now() + t.value(), m) || taken[m.nid][m.ch] < m.count) {
+        gp.set_response_status(tlm::TLM_GENERIC_ERROR_RESPONSE);
+        return;
+    }
+    taken[m.nid][m.ch] -= m.count;
+    const bool sn = m.nid == params.snf_nid;
+    // Nothing is waiting for it once the simulator has been told to end.
+    panic_if(!finished && !(sn ? shm->g2q_mcrd : shm->g2q_crd).push(m),
+             "%s: g2q_crd full", name());
+    gp.set_response_status(tlm::TLM_OK_RESPONSE);
+}
 
 // ---- the end -----------------------------------------------------------------
 
