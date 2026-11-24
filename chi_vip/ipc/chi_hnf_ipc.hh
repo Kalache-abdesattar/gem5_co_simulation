@@ -33,6 +33,13 @@
 // see in that quantum has been written: a run does not depend on how the host
 // schedules the two processes. quantum_ps = 0 turns this off (records are
 // seen at once, no barrier, not repeatable).
+//
+// Flow control. Towards the HN-F none but the rings' size: the HN-F's L-Credits
+// are at its pins, and what they hold back waits in Questa. From the HN-F,
+// each RN-F has a few slots per channel (rn_slots), and so has the SN-F: Questa
+// takes a flit off a link only into a free one, and gem5 frees it, with a HnfCrd,
+// when the RN-F has taken the flit. While none is free the link gets no
+// L-Credits, and the HN-F's own queues fill.
 
 #pragma once
 #include "chi_ipc.hh"
@@ -43,7 +50,7 @@
 namespace gem5 { namespace ruby { namespace chi_ipc {
 
 static constexpr uint32_t HNF_MAGIC   = 0x484e4631;   // "HNF1"
-static constexpr uint32_t HNF_VERSION = 1;            // of this layout
+static constexpr uint32_t HNF_VERSION = 2;            // of this layout
 
 enum HnfSnfMode : uint32_t { HNF_SNF_GEM5 = 0, HNF_SNF_QUESTA = 1 };
 
@@ -80,6 +87,18 @@ struct HnfSnp {             // f.tgt_id names the RN-F snooped
     ChiIpcSnp f;
 };
 static_assert(sizeof(HnfSnp) == 40, "HnfSnp layout changed: HNF_VERSION");
+
+// Slots freed. Channels are numbered as chi::credit_type_e's: SNP, or an SN-F's
+// REQ, is REQ there.
+enum HnfSlotCh : uint8_t { HNF_CH_REQ = 0, HNF_CH_RSP = 1, HNF_CH_DAT = 2, HNF_NUM_CH = 3 };
+struct HnfCrd {
+    uint64_t ps;
+    uint16_t nid;           // whose: the RN-F's node ID, or the SN-F's
+    uint8_t  ch;            // HnfSlotCh
+    uint8_t  count;
+    uint8_t  _pad[4];
+};
+static_assert(sizeof(HnfCrd) == 16, "HnfCrd layout changed: HNF_VERSION");
 
 // ── The segment ────────────────────────────────────────────────────────────
 struct HnfMemRange {
@@ -119,6 +138,10 @@ struct ChiHnfShmLayout {
     uint32_t snf_seed;
     uint32_t _pad2;
 
+    // Slots per RN-F, and of the SN-F in gem5, by HnfSlotCh; 0: no limit
+    uint32_t rn_slots[HNF_NUM_CH];
+    uint32_t sn_slots[HNF_NUM_CH];
+
     // ---- state -----------------------------------------------------------
     alignas(64) std::atomic<uint32_t> ready;         // gem5 has filled the above
     std::atomic<uint64_t> questa_ready_ps;           // when the HN-F came up (seen latency_ps later)
@@ -140,12 +163,14 @@ struct ChiHnfShmLayout {
     ChiRingBuf<HnfRsp, RING> q2g_rsp;
     ChiRingBuf<HnfDat, RING> q2g_dat;
     ChiRingBuf<HnfSnp, RING> q2g_snp;
+    ChiRingBuf<HnfCrd, RING> g2q_crd;                // slots freed
 
     // ---- the SN-F link (HNF_SNF_GEM5) ----------------------------------------
     ChiRingBuf<HnfReq, RING> q2g_mreq;
     ChiRingBuf<HnfDat, RING> q2g_mdat;
     ChiRingBuf<HnfRsp, RING> g2q_mrsp;
     ChiRingBuf<HnfDat, RING> g2q_mdat;
+    ChiRingBuf<HnfCrd, RING> g2q_mcrd;
 
     // Where an address is in the backing store; false if in no range.
     bool mem_offset(uint64_t addr, uint64_t &off) const {

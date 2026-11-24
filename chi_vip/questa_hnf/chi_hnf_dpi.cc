@@ -124,6 +124,8 @@ long long hnf_ch_cfg(int what)
       case 9:  return shm->snf_outstanding;
       case 10: return shm->snf_stress;
       case 11: return shm->snf_seed;
+      case 12: case 13: case 14: return shm->rn_slots[what - 12];
+      case 15: case 16: case 17: return shm->sn_slots[what - 15];
       default: return -1;
     }
 }
@@ -156,7 +158,8 @@ void hnf_ch_close(int errors)
 int hnf_ch_pending()
 {
     auto n = [](auto &r) { return (int)(r.head.load() - r.tail.load()); };
-    return n(shm->g2q_req) + n(shm->g2q_rsp) + n(shm->g2q_dat) + n(shm->g2q_mrsp) + n(shm->g2q_mdat);
+    return n(shm->g2q_req) + n(shm->g2q_rsp) + n(shm->g2q_dat) + n(shm->g2q_mrsp) + n(shm->g2q_mdat)
+         + n(shm->g2q_crd) + n(shm->g2q_mcrd);
 }
 
 // ── Requests: from the RN-Fs; to the SN-F ──────────────────────────────────
@@ -270,6 +273,16 @@ int hnf_ch_push_snp(long long now, long long addr, int opcode, int txn_id, int s
     r.f.tgt_id = tgt_id;  r.f.qos = qos;            r.f.ns = ns;
     r.f.ret_to_src = ret_to_src;                    r.f.do_not_goto_sd = do_not_go_to_sd;
     return shm->q2g_snp.push(r);
+}
+
+// ── Slots freed ────────────────────────────────────────────────────────────
+// ring 0: the RN-Fs, 1: the SN-F.
+int hnf_ch_pop_crd(int ring, long long now, int *nid, int *ch, int *count)
+{
+    HnfCrd r;
+    if (!hnf_pop(ring ? shm->g2q_mcrd : shm->g2q_crd, now, *shm, r)) return 0;
+    *nid = r.nid;  *ch = r.ch;  *count = r.count;
+    return 1;
 }
 
 // ── The backing store (chi_snf_model) ──────────────────────────────────────

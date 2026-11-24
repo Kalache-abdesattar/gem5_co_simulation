@@ -31,6 +31,11 @@
 // read without CompAck (ReadOnce) is over at the HN-F when its data is sent,
 // so it may return anything from lo as it was when the read was issued.
 // At the end every line is cleaned to memory and memory compared.
+//
+// Slots. What comes from the HN-F waits in an inbox of its RN-F's and channel,
+// never more than the slots there are (checked), and a slot is freed when its
+// flit is taken out. --slow P: the head of an inbox is left there P per cent of
+// the cycles, so that the slots run out and the HN-F is held up.
 
 #include "ipc/chi_hnf_ipc.hh"
 
@@ -38,6 +43,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -77,6 +83,8 @@ static std::string opt_shm = "/chi_hnf_0";
 static int      opt_rnfs = 4, opt_ops = 2000, opt_lines = 64, opt_max = 8;
 static uint64_t opt_seed = 1, opt_clk = 1000, opt_quantum = 10000, opt_latency = 10000;
 static int      opt_stress = 0, opt_rd = 40, opt_wr = 20, opt_out = 32, opt_child_base = 16;
+static int      opt_slow = 0;
+static std::array<uint32_t, HNF_NUM_CH> opt_rn = {4, 4, 4}, opt_sn = {4, 0, 4};   // SNP/REQ, RSP, DAT
 static bool     opt_gem5 = false, opt_trace = false;
 
 static ChiHnfShmLayout *shm;
@@ -136,6 +144,37 @@ static bool word_ok(Book &b, int w, uint64_t v, size_t lo, bool raise)
     return false;
 }
 
+// ── slots ──────────────────────────────────────────────────────────────────
+static void free_slot(uint16_t nid, HnfSlotCh ch)
+{
+    HnfCrd m{};
+    m.ps = now_ps;  m.nid = nid;  m.ch = ch;  m.count = 1;
+    if (!(nid == shm->snf_nid ? shm->g2q_mcrd : shm->g2q_crd).push(m)) { fail("g2q_crd full"); exit(1); }
+}
+
+static size_t most_in[HNF_NUM_CH];       // the most an inbox ever held
+
+// One channel of one node: flits not yet taken.
+template <typename T>
+struct Inbox {
+    std::deque<T> q;
+    void put(const T &m, uint32_t slots, int nid, HnfSlotCh ch)
+    {
+        q.push_back(m);
+        if (slots && q.size() > slots) fail("node %d channel %d: %zu flits, %u slots", nid, ch, q.size(), slots);
+        if (q.size() > most_in[ch]) most_in[ch] = q.size();
+    }
+    template <typename F> void drain(int nid, HnfSlotCh ch, F f)
+    {
+        while (!q.empty() && !(opt_slow && chance(opt_slow))) {
+            T m = q.front();
+            q.pop_front();
+            f(m);
+            free_slot(nid, ch);
+        }
+    }
+};
+
 // ── RN-Fs ──────────────────────────────────────────────────────────────────
 struct Op {
     HnfReq   req;
@@ -162,6 +201,9 @@ struct Rnf {
     std::map<uint64_t, int>   busy;        // line -> TxnID
     std::map<int, int>        credit;      // by PCrdType
     int issued = 0, txn_next = 0;
+    Inbox<HnfRsp> in_rsp;
+    Inbox<HnfDat> in_dat;
+    Inbox<HnfSnp> in_snp;
     State state(uint64_t a) { auto i = st.find(a); return i == st.end() ? I : i->second; }
 };
 static std::vector<Rnf> rnfs;
@@ -594,8 +636,13 @@ static bool write_pending(uint64_t line)
 
 static void memory()
 {
-    HnfReq q;
-    while (hnf_pop(shm->q2g_mreq, now_ps, *shm, q)) {
+    static Inbox<HnfReq> in_req;
+    static Inbox<HnfDat> in_dat;
+    HnfReq got;
+    while (hnf_pop(shm->q2g_mreq, now_ps, *shm, got)) in_req.put(got, opt_sn[HNF_CH_REQ], shm->snf_nid, HNF_CH_REQ);
+    HnfDat gotd;
+    while (hnf_pop(shm->q2g_mdat, now_ps, *shm, gotd)) in_dat.put(gotd, opt_sn[HNF_CH_DAT], shm->snf_nid, HNF_CH_DAT);
+    in_req.drain(shm->snf_nid, HNF_CH_REQ, [&](const HnfReq &q) {
         bool rd = q.f.opcode == ReadNoSnp;
         if (!rd && q.f.opcode != WriteNoSnpFull && q.f.opcode != WriteNoSnpPtl)
             fail("memory: request %02x", q.f.opcode);
@@ -608,7 +655,7 @@ static void memory()
             mem_rsp(RetryAck, q, 0);
             m_owed.push_back(q.f.src_id);
             m_retry++;
-            continue;
+            return;
         }
         if (!q.f.allow_retry) m_promised--;
         m_used++;
@@ -620,16 +667,15 @@ static void memory()
             mem_rsp(CompDBIDResp, q, m_dbid);     // as gem5's memory controller
             m_dbid = (m_dbid + 1) & 0xff;
         }
-    }
-    HnfDat d;
-    while (hnf_pop(shm->q2g_mdat, now_ps, *shm, d)) {
+    });
+    in_dat.drain(shm->snf_nid, HNF_CH_DAT, [&](const HnfDat &d) {
         auto i = mw.find(d.f.txn_id);
-        if (i == mw.end()) { fail("memory: data for DBID %d", d.f.txn_id); continue; }
+        if (i == mw.end()) { fail("memory: data for DBID %d", d.f.txn_id); return; }
         uint64_t line = i->second.req.f.addr & ~63ull;
-        if (line < MEM_BASE || line >= MEM_BASE + MEM_SIZE) { fail("memory: write to %lx", (unsigned long)line); continue; }
+        if (line < MEM_BASE || line >= MEM_BASE + MEM_SIZE) { fail("memory: write to %lx", (unsigned long)line); return; }
         for (int k = 0; k < 64; ++k) if (d.f.be[k]) mem[line - MEM_BASE + k] = d.f.data[k];
         if (++i->second.beats == beats_of(i->second.req.f.size)) { mw.erase(i); m_used--; m_writes++; }
-    }
+    });
     for (auto i = mq.begin(); i != mq.end();) {
         uint64_t line = i->req.f.addr & ~63ull;
         if (i->due > cycle || write_pending(line)) { ++i; continue; }
@@ -684,9 +730,23 @@ static void tick(bool starting)
     HnfRsp rs;
     HnfDat d;
     HnfSnp sn;
-    while (hnf_pop(shm->q2g_rsp, now_ps, *shm, rs)) on_rsp(rs);
-    while (hnf_pop(shm->q2g_dat, now_ps, *shm, d)) on_dat(d);
-    while (hnf_pop(shm->q2g_snp, now_ps, *shm, sn)) on_snp(sn);
+    while (hnf_pop(shm->q2g_rsp, now_ps, *shm, rs)) {
+        int c = find_rnf(rs.f.tgt_id, "a response");
+        if (c >= 0) rnfs[c].in_rsp.put(rs, opt_rn[HNF_CH_RSP], rs.f.tgt_id, HNF_CH_RSP);
+    }
+    while (hnf_pop(shm->q2g_dat, now_ps, *shm, d)) {
+        int c = find_rnf(d.f.tgt_id, "data");
+        if (c >= 0) rnfs[c].in_dat.put(d, opt_rn[HNF_CH_DAT], d.f.tgt_id, HNF_CH_DAT);
+    }
+    while (hnf_pop(shm->q2g_snp, now_ps, *shm, sn)) {
+        int c = find_rnf(sn.f.tgt_id, "a snoop");
+        if (c >= 0) rnfs[c].in_snp.put(sn, opt_rn[HNF_CH_REQ], sn.f.tgt_id, HNF_CH_REQ);
+    }
+    for (auto &r : rnfs) {
+        r.in_rsp.drain(r.nid, HNF_CH_RSP, on_rsp);
+        r.in_dat.drain(r.nid, HNF_CH_DAT, on_dat);
+        r.in_snp.drain(r.nid, HNF_CH_REQ, on_snp);
+    }
     if (opt_gem5) memory();
     for (auto &r : rnfs) {
         for (auto &o : r.ops)
@@ -762,6 +822,22 @@ int main(int argc, char **argv)
         else if (a == "--rd")      opt_rd = std::stoi(val());
         else if (a == "--wr")      opt_wr = std::stoi(val());
         else if (a == "--out")     opt_out = std::stoi(val());
+        else if (a == "--slow")    opt_slow = std::stoi(val());
+        else if (a == "--rn-slots" || a == "--sn-slots") {       // N, or SNP,RSP,DAT; REQ,DAT
+            bool rn = a == "--rn-slots";
+            std::vector<uint32_t> v;
+            std::string t = val();
+            for (size_t k = 0; k <= t.size();) {
+                size_t e = std::min(t.find(',', k), t.size());
+                v.push_back(std::stoul(t.substr(k, e - k)));
+                k = e + 1;
+            }
+            size_t want = rn ? 3 : 2;
+            if (v.size() == 1) v.assign(want, v[0]);
+            if (v.size() != want) { printf("%s: one number or %zu\n", a.c_str(), want); return 2; }
+            if (rn) opt_rn = {v[0], v[1], v[2]};
+            else    opt_sn = {v[0], 0, v[1]};
+        }
         else if (a == "--trace")   opt_trace = true;
         else { printf("unknown option %s\n", a.c_str()); return 2; }
     }
@@ -809,6 +885,7 @@ int main(int argc, char **argv)
     shm->range[0] = {MEM_BASE, MEM_SIZE, 0};
     shm->snf_rd_latency = opt_rd;  shm->snf_wr_latency = opt_wr;  shm->snf_outstanding = opt_out;
     shm->snf_stress = opt_stress;  shm->snf_seed = (uint32_t)opt_seed;
+    for (int c = 0; c < HNF_NUM_CH; ++c) { shm->rn_slots[c] = opt_rn[c];  shm->sn_slots[c] = opt_sn[c]; }
     shm->gem5_pid.store(getpid());
     shm->ready.store(1, std::memory_order_release);
 
@@ -871,6 +948,8 @@ int main(int argc, char **argv)
            "%ld atomics, %ld non-snoopable, %ld snoops (%ld with data), %ld retries\n",
            (unsigned long)cycle, n.reads, n.loads, n.stores, n.wb, n.uncached, n.atomics, n.nosnp, n.snoops,
            n.snoop_data, n.retries);
+    printf("hnf_rnf_driver: at most %zu SNP, %zu RSP, %zu DAT waited at a node\n", most_in[HNF_CH_REQ],
+           most_in[HNF_CH_RSP], most_in[HNF_CH_DAT]);
     if (opt_gem5) printf("hnf_rnf_driver: memory: %ld reads, %ld writes, %ld retried\n", m_reads, m_writes, m_retry);
 
     shm->gem5_done.store(1, std::memory_order_release);
