@@ -97,6 +97,10 @@ ap.add_argument("--child-base", type=int, default=16,
 ap.add_argument("--hnf-clock-ps", type=int, default=1000)
 ap.add_argument("--quantum-ps", type=int, default=10000)
 ap.add_argument("--latency-ps", type=int, default=None, help="default: the quantum")
+ap.add_argument("--rn-slots", default="4", metavar="N|SNP,RSP,DAT",
+                help="flits from the HN-F that may be on their way to, or waiting at, an RN-F, per channel; 0: no limit")
+ap.add_argument("--sn-slots", default="4", metavar="N|REQ,DAT",
+                help="the same for the SN-F, with --snf gem5")
 ap.add_argument("--snf-rd", type=int, default=40)
 ap.add_argument("--snf-wr", type=int, default=20)
 ap.add_argument("--snf-out", type=int, default=32)
@@ -109,6 +113,20 @@ if not args.cmd and not args.tester:
     ap.error("-c or --tester")
 if args.latency_ps is None:
     args.latency_ps = args.quantum_ps
+
+
+
+def slots(text, n):
+    v = [int(x) for x in text.split(",")]
+    if len(v) == 1:
+        v = v * n
+    if len(v) != n or min(v) < 0:
+        ap.error(f"slots: one number or {n}, not '{text}'")
+    return v
+
+
+rn_slots = slots(args.rn_slots, 3)
+sn_slots = slots(args.sn_slots, 2)
 
 m5.ticks.setGlobalFrequency("1THz")  # a tick is a picosecond
 
@@ -286,13 +304,15 @@ if rtl:
         clk_ps=args.hnf_clock_ps,
         quantum_ps=args.quantum_ps,
         latency_ps=args.latency_ps,
+        rn_slots=rn_slots,
+        sn_slots=[sn_slots[0], 0, sn_slots[1]],
         snf_rd_latency=args.snf_rd,
         snf_wr_latency=args.snf_wr,
         snf_outstanding=args.snf_out,
         snf_stress=args.snf_stress,
         **ids,
     )
-    to_home = ("req", "crsp", "cdat", "mrsp", "mrdat")
+    to_home = ("req", "crsp", "cdat", "crd", "mrsp", "mrdat")
     from_home = ("rsp", "dat", "snp", "mreq", "mwdat")
     if args.tlm_monitor:
         mon = system.tlm_monitor = ChiTlmMonitor()
