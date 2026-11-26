@@ -78,13 +78,15 @@ static inline int64_t conc_faa64(volatile int64_t *p, int64_t d)
 // Compare-and-swap built from LR/SC (RV64A has no native CAS).  Returns the
 // value read: equal to `oldv` iff the swap succeeded — matching the semantics of
 // gcc's __sync_val_compare_and_swap, which the lock-free ASCYLIB ports expect.
+// Like it (and x86's lock cmpxchg), a full barrier: lr.aqrl and sc.rl, gcc's
+// own mapping. Without them an out-of-order hart moves accesses across it.
 static inline uint32_t conc_cas32(volatile uint32_t *p, uint32_t oldv, uint32_t newv)
 {
     uint32_t ret, sc;
     __asm__ volatile(
-        "1: lr.w  %0, (%2)   \n"
+        "1: lr.w.aqrl %0, (%2)\n"
         "   bne   %0, %3, 2f \n"   // read != expected → fail, leave reservation
-        "   sc.w  %1, %4, (%2)\n"
+        "   sc.w.rl %1, %4, (%2)\n"
         "   bnez  %1, 1b     \n"   // SC failed spuriously → retry
         "2:                  \n"
         : "=&r"(ret), "=&r"(sc) : "r"(p), "r"(oldv), "r"(newv) : "memory");
@@ -94,9 +96,9 @@ static inline uint64_t conc_cas64(volatile uint64_t *p, uint64_t oldv, uint64_t 
 {
     uint64_t ret; uint32_t sc;
     __asm__ volatile(
-        "1: lr.d  %0, (%2)   \n"
+        "1: lr.d.aqrl %0, (%2)\n"
         "   bne   %0, %3, 2f \n"
-        "   sc.d  %1, %4, (%2)\n"
+        "   sc.d.rl %1, %4, (%2)\n"
         "   bnez  %1, 1b     \n"
         "2:                  \n"
         : "=&r"(ret), "=&r"(sc) : "r"(p), "r"(oldv), "r"(newv) : "memory");
