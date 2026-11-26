@@ -7,7 +7,10 @@
  * lagging tail along.
  *
  * Port: ASCYLIB's queue-ms.c (queue_ms_insert, queue_ms_delete) as it is;
- * CAS_PTR from LR/SC; nodes from a bump pool, never reused.
+ * CAS_PTR from LR/SC; nodes from a bump pool, never reused. x86 keeps loads
+ * in order and RISC-V doesn't: LD_ORDER between the loads the algorithm
+ * reads in turn (head, tail, next, head again), else a hart that reads tail
+ * before head may see head != tail in an empty queue and swing head to NULL.
  *
  * Workload and check: every hart enqueues AS_OPS items, its id and a
  * sequence number, and dequeues about as many, recording what it got; then
@@ -33,6 +36,7 @@ typedef struct {
 } queue_t;
 
 static queue_t qu __attribute__((aligned(64)));
+#define LD_ORDER() __asm__ volatile("fence r,r" ::: "memory")
 DEFINE_POOL(nodes, queue_node_t, NHARTS * AS_OPS + 8);
 
 static queue_node_t *queue_new_node(int64_t key, int64_t val, queue_node_t *next)
@@ -49,7 +53,9 @@ static void queue_ms_insert(int64_t key, int64_t val)
     queue_node_t *node = queue_new_node(key, val, NULL), *tail;
     while (1) {
         tail = qu.tail;
+        LD_ORDER();
         queue_node_t *next = tail->next;
+        LD_ORDER();
         if (tail == qu.tail) {
             if (next == NULL) {
                 if (CAS_PTR(&tail->next, next, node) == next) break;
@@ -67,8 +73,10 @@ static int64_t queue_ms_delete(void)
     queue_node_t *next, *head;
     while (1) {
         head = qu.head;
+        LD_ORDER();
         queue_node_t *tail = qu.tail;
         next = head->next;
+        LD_ORDER();
         if (head == qu.head) {
             if (head == tail) {
                 if (next == NULL) return 0;
