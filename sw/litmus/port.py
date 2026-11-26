@@ -316,6 +316,22 @@ int main(int argc, char **argv)
 """
 
 
+# A register by either name: xN, or its ABI name. sp, gp and tp (x2-x4) are
+# never clobbered; x0 is hardwired zero.
+ABI_NAMES = {"zero": 0, "ra": 1, "sp": 2, "gp": 3, "tp": 4, "t0": 5, "t1": 6, "t2": 7,
+             "s0": 8, "fp": 8, "s1": 9,
+             **{f"a{i}": 10 + i for i in range(8)},
+             **{f"s{i}": 16 + i for i in range(2, 12)},
+             **{f"t{i}": 25 + i for i in range(3, 7)}}
+REG_RE = r"\b(x\d+|zero|ra|sp|gp|tp|fp|t[0-6]|s1[01]|s[0-9]|a[0-7])\b"
+
+
+def reg_number(r: str):
+    if re.fullmatch(r"x\d+", r):
+        return int(r[1:])
+    return ABI_NAMES.get(r)
+
+
 def gen_thread_fn(p: LitmusTest, tid: int,
                   out_regs: set[str]) -> str:
     inits = p.reg_inits.get(tid, {})
@@ -355,11 +371,14 @@ def gen_thread_fn(p: LitmusTest, tid: int,
     # `\bx(\d+)\b` does not match the `x` inside hex literals like `0x1f`
     # (no word boundary between `0` and `x`).  x0 is hardwired zero and must
     # never be clobbered.
-    declared_regs = {r for r, _ in name_to_init}
-    body_regs = set(re.findall(r"\bx(\d+)\b", "\n".join(expanded)))
+    # Tests name registers either way (x28 or t3), so both are compared as
+    # xN: an ABI-named temp left out let GCC keep the barrier's constant in
+    # t3 across the asm (ISA10+BIS hung when hart 1 arrived last).
+    declared_regs = {reg_number(r) for r, _ in name_to_init}
+    body_regs = {reg_number(r) for r in re.findall(REG_RE, "\n".join(expanded))}
     clobbered = sorted(
         (f"x{n}" for n in body_regs
-         if f"x{n}" not in declared_regs and n != "0"),
+         if n is not None and n not in declared_regs and n not in (0, 2, 3, 4)),
         key=lambda s: int(s[1:]),
     )
     clobber_list = ", ".join(f'"{r}"' for r in clobbered)
@@ -467,9 +486,39 @@ def safe_cname(litmus_name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", litmus_name)
 
 
+def avoid_reserved(p: LitmusTest) -> None:
+    """Rename the test's uses of sp, gp and tp (x2-x4) to registers it does
+    not use. A litmus test may use any register as data, but bare-metal code
+    lives on those three: writing them corrupts the stack, the global or the
+    thread pointer (LB+amoadd... wrote below memory, others hung). Only which
+    registers are the same matters to a test, so a consistent renaming -- in
+    the bodies, the initial values and the predicate -- keeps its meaning."""
+    text = "\n".join("\n".join(b) for b in p.bodies) + "\n" + p.predicate + "\n" + \
+        "\n".join(f"{r}" for t in p.reg_inits.values() for r in t)
+    used = {reg_number(r) for r in re.findall(REG_RE, text)} - {None}
+    clash = sorted(n for n in used if n in (2, 3, 4))
+    if not clash:
+        return
+    free = [n for n in range(31, 4, -1) if n not in used]
+    if len(free) < len(clash):
+        raise ValueError("uses sp/gp/tp and no register is free to take their place")
+    to = {n: free[i] for i, n in enumerate(clash)}
+    names = {n: [f"x{n}"] + [a for a, v in ABI_NAMES.items() if v == n] for n in clash}
+
+    def ren(s: str) -> str:
+        for n, aliases in names.items():
+            for a in aliases:
+                s = re.sub(rf"\b{a}\b", f"x{to[n]}", s)
+        return s
+    p.bodies = [[ren(i) for i in b] for b in p.bodies]
+    p.predicate = re.sub(r"(\d+\s*:\s*)([xX]\d+|[a-z][a-z0-9]*)", lambda m: m.group(1) + ren(m.group(2)), p.predicate)
+    p.reg_inits = {t: {ren(r): v for r, v in regs.items()} for t, regs in p.reg_inits.items()}
+
+
 def port_one(src: Path, dst: Path) -> None:
     try:
         p = parse_litmus(src)
+        avoid_reserved(p)
     except ValueError as e:
         # Non-RISCV files (to-AArch64/) are expected — silently skip them.
         if "non-RISCV ISA" in str(e):

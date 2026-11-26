@@ -54,7 +54,15 @@ For each `.litmus` source it generates a self-contained C file that:
    - `register int64_t reg_<r> asm("<r>") = ...;` bindings, pinning
      C variables to the specific physical registers the test names.
    - An `asm volatile { ... }` block with the test's instruction sequence
-     verbatim (with pseudo-mnemonic expansion — see below).
+     verbatim (with pseudo-mnemonic expansion — see below). Every other
+     register the sequence names, as `xN` or by its ABI name (`t3`), is a
+     clobber: one left out let GCC keep the barrier's constant in `t3` across
+     the block, and ISA10+BIS hung whenever the hart running it reached the
+     barrier last.
+   - Registers the test uses but bare-metal code cannot spare — `sp`, `gp`,
+     `tp` (`x2`–`x4`) — renamed, consistently in the code, the initial
+     values and the predicate, to registers the test does not use: written
+     as data they corrupt the stack (LB+amoadd... accessed below memory).
    - Saves of any registers referenced by the final-state predicate.
 3. Translates the `exists`/`forall` predicate into a C boolean expression
    (`/\` → `&&`, `\/` → `||`, `i:rN` → `out_pi.rN`, location names → `ctx.X`).
@@ -103,3 +111,10 @@ abort the whole run.
 - The harness uses the same `crt.S` / `link.ld` as the rest of `sw/`, so
   binaries boot identically on the RTL DUT and behave the same way under
   `whisper` for golden-trace comparison.
+- Any witness fails a run, whatever the model allows. On in-order harts
+  (gem5's TimingSimpleCPU) over a coherent memory every run is sequentially
+  consistent, so a witness that SC cannot reach is a bug; one that SC can
+  reach is not, and must be judged by hand. C-Will02+HEAD is one: P1 can
+  read `y` before P0's AMO, so both read 0, under gem5's own home node too.
+  herd's model results do not decide this (6,841 of their 6,874 outcomes are
+  Allowed under RVWMO).
