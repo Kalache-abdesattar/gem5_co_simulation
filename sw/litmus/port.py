@@ -196,7 +196,12 @@ def parse_litmus(path: Path) -> LitmusTest:
     # tests) or on subsequent lines (most diy-generated tests); concatenate.
     predicate = (head.group(2) + " " +
                  " ".join(l.strip() for l in pred_lines[1:])).strip()
-    if filter_expr:
+    if filter_expr and predicate_kind in ("forall", "final"):
+        # `filter F` then `forall P`: P must hold on the runs that pass the
+        # filter, `not (F) \/ (P)`. As `(F) /\ (P)` every run the filter
+        # leaves out was a violation (SWAP-LR-SC failed whenever an SC did).
+        predicate = f"not ({filter_expr}) \\/ ({predicate})"
+    elif filter_expr:
         # `filter F` followed by `exists P` becomes the combined predicate
         # `(F) /\ (P)` — failure requires the run to pass the filter AND
         # satisfy the existence/forbidden clause.
