@@ -9,8 +9,9 @@
  * Port: ASCYLIB's queue-ms.c (queue_ms_insert, queue_ms_delete) as it is;
  * CAS_PTR from LR/SC; nodes from a bump pool, never reused. x86 keeps loads
  * in order and RISC-V doesn't: LD_ORDER between the loads the algorithm
- * reads in turn (head, tail, next, head again), else a hart that reads tail
- * before head may see head != tail in an empty queue and swing head to NULL.
+ * reads in turn (head, tail, next, head again), else a hart may see
+ * head != tail and a NULL next, and swing head to NULL: having read tail
+ * before head, or next before tail (found on 8 out-of-order harts).
  *
  * Workload and check: every hart enqueues AS_OPS items, its id and a
  * sequence number, and dequeues about as many, recording what it got; then
@@ -75,6 +76,7 @@ static int64_t queue_ms_delete(void)
         head = qu.head;
         LD_ORDER();
         queue_node_t *tail = qu.tail;
+        LD_ORDER();
         next = head->next;
         LD_ORDER();
         if (head == qu.head) {
