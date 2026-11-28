@@ -255,5 +255,38 @@ add("parsec-fluidanimate-4w", "PARSEC fluidanimate SPH fluid, 4 workers "
             for s, p in (("tiny", "test"), ("small", "simsmall"))})
 
 
+# --- PARSEC, 8 and 16 workers -------------------------------------------------
+# The 4-worker inputs with more threads (workers + main; streamcluster 2w+1),
+# so per-thread work shrinks as the core count grows. swaptions needs at least
+# one swaption per thread: 16 swaptions for both.
+def _set_arg(i):
+    def f(a, w):
+        a[i] = str(w)
+        return a
+    return f
+
+
+def _swaptions_args(a, w):
+    a[a.index("-nt") + 1] = str(w)
+    a[a.index("-ns") + 1] = str(max(16, int(a[a.index("-ns") + 1])))
+    return a
+
+
+for _base, _set, _threads in (
+        ("parsec-blackscholes-4w", _set_arg(0), lambda w: w + 1),
+        ("parsec-swaptions-4w", _swaptions_args, lambda w: w + 1),
+        ("parsec-canneal-4w", _set_arg(0), lambda w: w + 1),
+        ("parsec-streamcluster-4w", _set_arg(-1), lambda w: 2 * w + 1),
+        ("parsec-fluidanimate-4w", _set_arg(0), lambda w: w + 1)):
+    for _w in (8, 16):
+        _b = WORKLOADS[_base]
+        add(_base.replace("-4w", f"-{_w}w"),
+            _b["about"].replace("4 workers", f"{_w} workers"), _b["bin"],
+            args={s: _set(list(a), _w) for s, a in _b["args"].items()},
+            env=dict(_b["env"]), check=_b["check"], exit_ok=_b["exit_ok"],
+            threads=_threads(_w), inputs=dict(_b["inputs"]),
+            etrace=_b["etrace"])
+
+
 def binary(w, size):
     return w["bin"].format(size=size, npbclass=NPB_CLASS.get(size, size))

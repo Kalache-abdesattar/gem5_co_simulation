@@ -231,6 +231,8 @@ def trace_capture(wl, a, exe, args, env):
     conv = [T["CONV_PY"], os.path.join(CFG, "etrace_to_elastic.py"), raw, out,
             "--pb2-dir", T["PB2_DIR"], "--delay-model", "flat",
             "--comp-delay", "500"]
+    if not streamed(wl, a) and not a.keep_raw:
+        conv.append("--delete-input")    # free each thread's raw file early
     pin = [T["PIN"], "-t", T["ETRACE"], "-o", f"{raw}/run", "-max", "0",
            "-crack", "1", "-autosync", "1", "-uoptable", T["UOPTABLE"]] + \
         WORKLOADS[wl]["etrace"] + ["--", exe] + args
@@ -291,8 +293,17 @@ def do_trace(wl, a):
     exe, args, env = cmdline(wl, a.size)
     n = a.assume_insts or counted(wl, a.size)
     os.makedirs(T["TRACE_ROOT"], exist_ok=True)
-    need = (n or 0) * (BYTES_PER_INST +
-                       (0 if streamed(wl, a) else RAW_BYTES_PER_INST))
+    # streamed: only the elastic trace; --keep-raw: raw and elastic in full;
+    # otherwise the converter deletes each thread's raw file once converted,
+    # so the peak is the whole raw capture plus the elastic trace of the
+    # thread being converted (bounded here by half the elastic trace)
+    if streamed(wl, a):
+        per_inst = BYTES_PER_INST
+    elif a.keep_raw:
+        per_inst = BYTES_PER_INST + RAW_BYTES_PER_INST
+    else:
+        per_inst = RAW_BYTES_PER_INST + BYTES_PER_INST / 2
+    need = int((n or 0) * per_inst)
     reserve(need)
     try:
         d, out = trace_capture(wl, a, exe, args, env)
@@ -592,14 +603,18 @@ def main():
                     out.append(COMMANDS[st](wl, a))
                 except Exception as e:
                     out.append(f"{wl}: {st} FAILED: {e}")
+                    failed.append(wl)
                     if st in ("native", "trace", "interval"):
                         break
             return "\n".join(out)
+        failed = []
         with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
             for f in [ex.submit(pipeline, wl, a) for wl in wls]:
                 print(f.result(), flush=True)
-        return
+        # exit status 1 if any step failed, so scripts can tell
+        sys.exit(1 if failed else 0)
     steps = [a.command]
+    failed = 0
     for step in steps:
         fn = COMMANDS[step]
         with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
@@ -609,6 +624,8 @@ def main():
                     print(f.result(), flush=True)
                 except Exception as e:      # keep going with the others
                     print(f"{futs[f]}: {step} FAILED: {e}", flush=True)
+                    failed += 1
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

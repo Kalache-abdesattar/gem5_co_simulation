@@ -179,6 +179,10 @@ for w in npb-cg npb-lu; do ./hpcw.py trace $w && ./hpcw.py interval $w --discard
 - `parsec_ruby_l3_2MiB.txt`: PARSEC on the three-level CHI with a 2 MiB L3,
   with the L3 MSHR summaries.
 - `mshr_single_thread_16MiB.txt`: smoke and stream on the three-level CHI.
+- `unified_vs_ruby_8w16w.txt`: UnifiedRNF (one-pass L1/L2) vs Ruby's L1/L2
+  on PARSEC with 8 and 16 workers (9-33 cores): cycles within 0.3%. The
+  scripts are in `unified/`, the design and method in
+  `../doc/unified_rnf.md`.
 
 The speedups in `compare_ruby_2level.txt` come from a batch with many gem5
 runs on one host and are overstated. Measured alone: stream 1.9x,

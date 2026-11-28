@@ -1,0 +1,429 @@
+UnifiedRNF vs Ruby CHI L1/L2, PARSEC 8 and 16 workers (tiny = simdev/simsmall
+inputs), IntervalCPU, hpc_workloads/unified/run.sh configuration: 32 kB L1I/L1D,
+256 kB L2, one 16 MiB L3 slice, DDR4-2400, L1/L2 links on the core clock.
+gem5 trace_sim at 07fb243d36; fluidanimate-16w was rerun after adding the HN-F
+SnpResp_I fallback guard (CHI-cache-actions.sm), without which Ruby aborted.
+UnifiedRNF timing was calibrated on 4-worker runs only; these are held out.
+Cores = workers + main thread (streamcluster: 2 x workers + 1).
+Host seconds are indicative only: runs shared the host with other jobs.
+
+workload                   cores   ruby cycles       unified     diff  L3 reqs diff  host ruby  host unif
+parsec-swaptions-8w            9      19268631      19276567    +0.0%         +0.0%      546.4      158.3
+parsec-canneal-8w              9      55211341      55266655    +0.1%         +0.3%     1045.0      329.9
+parsec-blackscholes-8w         9     106771799     106774429    +0.0%         -0.4%     1913.9      716.9
+parsec-fluidanimate-8w         9     175721027     176017701    +0.2%         +0.1%     2196.5      950.7
+parsec-swaptions-16w          17      11903881      11910867    +0.1%         +0.0%      562.6      162.2
+parsec-canneal-16w            17      38537165      38565623    +0.1%         +0.1%     1018.3      377.0
+parsec-blackscholes-16w       17      84252893      84245815    -0.0%         +0.9%     3025.2     1316.1
+parsec-fluidanimate-16w       17     187268509     187611285    +0.2%         -0.1%     4135.4     2033.1
+parsec-streamcluster-8w       17      62627201      62829699    +0.3%         +0.7%     1449.0      471.3
+parsec-streamcluster-16w      33      42452689      42591117    +0.3%         +1.0%     1851.2      835.6
+
+== parsec-swaptions-8w (9 cores)
+                                          ruby       unified    diff
+  host s                                 546.4         158.3   -71.0%
+  end cycles (max over cores)      1.92686e+07   1.92766e+07    +0.0%
+  cpu0 cycles                      1.92686e+07   1.92766e+07    +0.0%
+  cpu1 cycles                      1.90801e+07   1.90874e+07    +0.0%
+  cpu2 cycles                      1.90591e+07   1.90636e+07    +0.0%
+  cpu3 cycles                      1.90822e+07   1.90894e+07    +0.0%
+  cpu4 cycles                      1.90599e+07   1.90672e+07    +0.0%
+  cpu5 cycles                       1.9053e+07   1.90586e+07    +0.0%
+  cpu6 cycles                      1.89125e+07   1.89166e+07    +0.0%
+  cpu7 cycles                      1.89124e+07   1.89175e+07    +0.0%
+  cpu8 cycles                      1.90964e+07   1.91031e+07    +0.0%
+  L3 in CleanUnique n                      378           377    -0.3%
+     mean lat (L3 cy)                    32.26         32.37    +0.3%
+  L3 in CleanUnique_Stale n                  4             1   -75.0%
+     mean lat (L3 cy)                    10.25          8.00   -22.0%
+  L3 in Evict n                           9481          9476    -0.1%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n             18834         18836    +0.0%
+     mean lat (L3 cy)                    63.65         63.77    +0.2%
+  L3 in ReadUnique_PoC n                  9845          9848    +0.0%
+     mean lat (L3 cy)                    89.71         88.88    -0.9%
+  L3 in WriteBackFull n                   2216          2225    +0.4%
+     mean lat (L3 cy)                    20.41         20.40    -0.1%
+  L3 out SendReadNoSnp n                 20692         20692    +0.0%
+     mean lat (L3 cy)                    65.77         65.51    -0.4%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp           534593      544044           0.58            0.75
+  dDown         375860      381228           1.33            1.70
+  iUp            15746       15664           0.00            0.00
+  iDown          15743       15664           1.24            1.86
+  l2In          620625      630005           0.03            0.10
+
+== parsec-canneal-8w (9 cores)
+                                          ruby       unified    diff
+  host s                                1045.0         329.9   -68.4%
+  end cycles (max over cores)      5.52113e+07   5.52667e+07    +0.1%
+  cpu0 cycles                      5.52113e+07   5.52667e+07    +0.1%
+  cpu1 cycles                      5.45704e+07    5.4623e+07    +0.1%
+  cpu2 cycles                      5.45707e+07   5.46226e+07    +0.1%
+  cpu3 cycles                      5.45696e+07   5.46221e+07    +0.1%
+  cpu4 cycles                      5.45708e+07   5.46225e+07    +0.1%
+  cpu5 cycles                      5.45706e+07   5.46231e+07    +0.1%
+  cpu6 cycles                      5.45709e+07   5.46229e+07    +0.1%
+  cpu7 cycles                      5.45708e+07   5.46227e+07    +0.1%
+  cpu8 cycles                      5.45693e+07   5.46221e+07    +0.1%
+  L3 in CleanUnique n                    27681         27938    +0.9%
+     mean lat (L3 cy)                    41.45         41.50    +0.1%
+  L3 in CleanUnique_Stale n                681           976   +43.3%
+     mean lat (L3 cy)                     8.30          8.19    -1.4%
+  L3 in Evict n                          10924         10906    -0.2%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n             77300         77946    +0.8%
+     mean lat (L3 cy)                    50.18         50.12    -0.1%
+  L3 in ReadUnique_PoC n                439392        439753    +0.1%
+     mean lat (L3 cy)                    44.20         44.31    +0.2%
+  L3 in WriteBackFull n                   2435          2458    +0.9%
+     mean lat (L3 cy)                    20.46         20.36    -0.5%
+  L3 out SendReadNoSnp n                 15850         15850    +0.0%
+     mean lat (L3 cy)                    64.53         64.23    -0.5%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp          2274863     2276922           0.69            0.99
+  dDown        1751462     1753653           0.97            1.44
+  iUp            17990       18694           0.00            0.00
+  iDown          17989       18694           1.18            1.76
+  l2In         3910767     3917439           0.04            0.11
+
+== parsec-blackscholes-8w (9 cores)
+                                          ruby       unified    diff
+  host s                                1913.9         716.9   -62.5%
+  end cycles (max over cores)      1.06772e+08   1.06774e+08    +0.0%
+  cpu0 cycles                      1.06772e+08   1.06774e+08    +0.0%
+  cpu1 cycles                      9.22171e+07   9.22262e+07    +0.0%
+  cpu2 cycles                      9.23252e+07   9.23213e+07    -0.0%
+  cpu3 cycles                      9.22986e+07   9.22947e+07    -0.0%
+  cpu4 cycles                      9.23739e+07   9.23633e+07    -0.0%
+  cpu5 cycles                         9.23e+07   9.22984e+07    -0.0%
+  cpu6 cycles                      9.23092e+07   9.23231e+07    +0.0%
+  cpu7 cycles                      9.21779e+07   9.21774e+07    -0.0%
+  cpu8 cycles                      9.23024e+07   9.23086e+07    +0.0%
+  L3 in CleanUnique n                      262           259    -1.1%
+     mean lat (L3 cy)                    28.58         28.13    -1.6%
+  L3 in Evict n                          13062         13039    -0.2%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n             19560         19523    -0.2%
+     mean lat (L3 cy)                    65.45         65.32    -0.2%
+  L3 in ReadUnique_PoC n                  9184          9100    -0.9%
+     mean lat (L3 cy)                    71.56         72.46    +1.3%
+  L3 in WriteBackFull n                   4412          4392    -0.5%
+     mean lat (L3 cy)                    20.63         20.66    +0.1%
+  L3 out SendReadNoSnp n                 17789         17789    +0.0%
+     mean lat (L3 cy)                    65.18         65.49    +0.5%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp           175163      172986           0.39            0.52
+  dDown         140321      138895           1.11            1.58
+  iUp            14567       16234           0.00            0.00
+  iDown          14564       16234           1.15            1.71
+  l2In          269113      268231           0.12            0.16
+
+== parsec-fluidanimate-8w (9 cores)
+                                          ruby       unified    diff
+  host s                                2196.5         950.7   -56.7%
+  end cycles (max over cores)      1.75721e+08   1.76018e+08    +0.2%
+  cpu0 cycles                      1.75721e+08   1.76018e+08    +0.2%
+  cpu1 cycles                      1.54146e+08   1.54417e+08    +0.2%
+  cpu2 cycles                      1.54146e+08   1.54417e+08    +0.2%
+  cpu3 cycles                      1.54146e+08   1.54418e+08    +0.2%
+  cpu4 cycles                      1.54146e+08   1.54418e+08    +0.2%
+  cpu5 cycles                      1.54146e+08   1.54418e+08    +0.2%
+  cpu6 cycles                      1.54146e+08   1.54418e+08    +0.2%
+  cpu7 cycles                      1.54146e+08   1.54418e+08    +0.2%
+  cpu8 cycles                      1.54146e+08   1.54418e+08    +0.2%
+  L3 in CleanUnique n                    23704         23481    -0.9%
+     mean lat (L3 cy)                    36.81         36.78    -0.1%
+  L3 in CleanUnique_Stale n                101           120   +18.8%
+     mean lat (L3 cy)                     8.94          9.25    +3.5%
+  L3 in Evict n                          32051         32194    +0.4%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in LocalHN_Eviction n                1359          1359    +0.0%
+     mean lat (L3 cy)                     7.91          7.84    -0.9%
+  L3 in ReadNotSharedDirty n            259996        260323    +0.1%
+     mean lat (L3 cy)                    32.53         32.87    +1.0%
+  L3 in ReadUnique_PoC n                238605        238797    +0.1%
+     mean lat (L3 cy)                    76.61         76.72    +0.1%
+  L3 in WriteBackFull n                 403345        403688    +0.1%
+     mean lat (L3 cy)                    21.63         21.52    -0.5%
+  L3 out SendReadNoSnp n                229229        229230    +0.0%
+     mean lat (L3 cy)                    59.99         60.07    +0.1%
+  L3 out SendWriteNoSnp n                  362           366    +1.1%
+     mean lat (L3 cy)                    12.59         12.13    -3.7%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp          3101896     3097902           0.63            0.82
+  dDown        1912972     1910937           0.93            1.34
+  iUp            44584       45083           0.00            0.00
+  iDown          44583       45083           1.06            1.58
+  l2In         4669838     4667459           0.31            0.28
+
+== parsec-swaptions-16w (17 cores)
+                                          ruby       unified    diff
+  host s                                 562.6         162.2   -71.2%
+  end cycles (max over cores)      1.19039e+07   1.19109e+07    +0.1%
+  cpu0 cycles                      1.19039e+07   1.19109e+07    +0.1%
+  cpu1 cycles                      1.16531e+07   1.16636e+07    +0.1%
+  cpu2 cycles                      1.16575e+07    1.1667e+07    +0.1%
+  cpu3 cycles                      1.16523e+07   1.16633e+07    +0.1%
+  cpu4 cycles                      1.16381e+07   1.16483e+07    +0.1%
+  cpu5 cycles                      1.16524e+07    1.1664e+07    +0.1%
+  cpu6 cycles                      1.16649e+07   1.16739e+07    +0.1%
+  cpu7 cycles                      1.16602e+07   1.16682e+07    +0.1%
+  cpu8 cycles                      1.16616e+07   1.16692e+07    +0.1%
+  cpu9 cycles                      1.16713e+07   1.16774e+07    +0.1%
+  cpu10 cycles                     1.16906e+07   1.16953e+07    +0.0%
+  cpu11 cycles                     1.15506e+07   1.15531e+07    +0.0%
+  cpu12 cycles                     1.17042e+07   1.17091e+07    +0.0%
+  cpu13 cycles                     1.16977e+07    1.1699e+07    +0.0%
+  cpu14 cycles                     1.15646e+07   1.15681e+07    +0.0%
+  cpu15 cycles                     1.17293e+07   1.17357e+07    +0.1%
+  cpu16 cycles                     1.17133e+07   1.17227e+07    +0.1%
+  L3 in CleanUnique n                      503           502    -0.2%
+     mean lat (L3 cy)                    38.50         38.46    -0.1%
+  L3 in CleanUnique_Stale n                  1             2  +100.0%
+     mean lat (L3 cy)                    26.00          8.00   -69.2%
+  L3 in Evict n                           9626          9607    -0.2%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n             23875         23873    -0.0%
+     mean lat (L3 cy)                    59.71         59.71    -0.0%
+  L3 in ReadUnique_PoC n                 11711         11713    +0.0%
+     mean lat (L3 cy)                   120.24        122.12    +1.6%
+  L3 in WriteBackFull n                   2314          2342    +1.2%
+     mean lat (L3 cy)                    20.49         20.44    -0.3%
+  L3 out SendReadNoSnp n                 22531         22531    +0.0%
+     mean lat (L3 cy)                    75.36         75.90    +0.7%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp           517991      532474           0.58            0.74
+  dDown         367633      376087           1.32            1.71
+  iUp            22806       22790           0.00            0.00
+  iDown          22803       22790           1.31            1.96
+  l2In          625808      640277           0.04            0.11
+
+== parsec-canneal-16w (17 cores)
+                                          ruby       unified    diff
+  host s                                1018.3         377.0   -63.0%
+  end cycles (max over cores)      3.85372e+07   3.85656e+07    +0.1%
+  cpu0 cycles                      3.85372e+07   3.85656e+07    +0.1%
+  cpu1 cycles                      3.78885e+07   3.79164e+07    +0.1%
+  cpu2 cycles                        3.789e+07   3.79177e+07    +0.1%
+  cpu3 cycles                      3.78897e+07   3.79183e+07    +0.1%
+  cpu4 cycles                      3.78888e+07   3.79169e+07    +0.1%
+  cpu5 cycles                      3.78882e+07   3.79153e+07    +0.1%
+  cpu6 cycles                      3.78886e+07   3.79152e+07    +0.1%
+  cpu7 cycles                      3.78876e+07   3.79143e+07    +0.1%
+  cpu8 cycles                      3.78899e+07   3.79181e+07    +0.1%
+  cpu9 cycles                      3.78883e+07   3.79172e+07    +0.1%
+  cpu10 cycles                     3.78881e+07   3.79166e+07    +0.1%
+  cpu11 cycles                     3.78898e+07    3.7918e+07    +0.1%
+  cpu12 cycles                     3.78879e+07   3.79157e+07    +0.1%
+  cpu13 cycles                     3.78878e+07   3.79162e+07    +0.1%
+  cpu14 cycles                     3.78877e+07   3.79172e+07    +0.1%
+  cpu15 cycles                     3.78876e+07   3.79162e+07    +0.1%
+  cpu16 cycles                     3.78887e+07   3.79165e+07    +0.1%
+  L3 in CleanUnique n                    31715         31995    +0.9%
+     mean lat (L3 cy)                    51.69         51.69    -0.0%
+  L3 in CleanUnique_Stale n               1813          1577   -13.0%
+     mean lat (L3 cy)                     9.03          8.90    -1.5%
+  L3 in Evict n                          11034         10999    -0.3%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n            119306        120333    +0.9%
+     mean lat (L3 cy)                    57.51         57.45    -0.1%
+  L3 in ReadUnique_PoC n                536225        536129    -0.0%
+     mean lat (L3 cy)                    55.75         55.74    -0.0%
+  L3 in WriteBackFull n                   2490          2521    +1.2%
+     mean lat (L3 cy)                    20.43         20.42    -0.1%
+  L3 out SendReadNoSnp n                 17105         17105    +0.0%
+     mean lat (L3 cy)                    64.09         63.75    -0.5%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp          2805684     2805221           0.73            1.00
+  dDown        2178842     2180074           0.96            1.43
+  iUp            23191       23006           0.00            0.00
+  iDown          23190       23006           1.25            1.88
+  l2In         4893479     4895787           0.04            0.10
+
+== parsec-blackscholes-16w (17 cores)
+                                          ruby       unified    diff
+  host s                                3025.2        1316.1   -56.5%
+  end cycles (max over cores)      8.42529e+07   8.42458e+07    -0.0%
+  cpu0 cycles                      8.42529e+07   8.42458e+07    -0.0%
+  cpu1 cycles                      6.95177e+07   6.95185e+07    +0.0%
+  cpu2 cycles                      6.95576e+07   6.96432e+07    +0.1%
+  cpu3 cycles                      6.95948e+07   6.95995e+07    +0.0%
+  cpu4 cycles                      6.96353e+07   6.96375e+07    +0.0%
+  cpu5 cycles                      6.95177e+07   6.95184e+07    +0.0%
+  cpu6 cycles                      6.95488e+07   6.95454e+07    -0.0%
+  cpu7 cycles                      6.95254e+07    6.9601e+07    +0.1%
+  cpu8 cycles                      6.96712e+07   6.96791e+07    +0.0%
+  cpu9 cycles                      6.95489e+07    6.9566e+07    +0.0%
+  cpu10 cycles                     6.95802e+07   6.95962e+07    +0.0%
+  cpu11 cycles                     6.95643e+07   6.95779e+07    +0.0%
+  cpu12 cycles                     6.98405e+07   6.98438e+07    +0.0%
+  cpu13 cycles                     6.96384e+07   6.96512e+07    +0.0%
+  cpu14 cycles                     6.95467e+07   6.95588e+07    +0.0%
+  cpu15 cycles                     6.95658e+07   6.95629e+07    -0.0%
+  cpu16 cycles                      6.9701e+07   6.97028e+07    +0.0%
+  L3 in CleanUnique n                      338           340    +0.6%
+     mean lat (L3 cy)                    31.09         30.88    -0.7%
+  L3 in Evict n                          13039         13020    -0.1%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n             21301         21294    -0.0%
+     mean lat (L3 cy)                    62.77         62.62    -0.2%
+  L3 in ReadUnique_PoC n                 11870         12344    +4.0%
+     mean lat (L3 cy)                    66.34         65.26    -1.6%
+  L3 in WriteBackFull n                   4440          4440    +0.0%
+     mean lat (L3 cy)                    20.71         20.67    -0.2%
+  L3 out SendReadNoSnp n                 18082         18082    +0.0%
+     mean lat (L3 cy)                    65.60         65.37    -0.3%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp           154951      155993           0.42            0.59
+  dDown         123794      124627           1.13            1.59
+  iUp            18831       17250           0.00            0.00
+  iDown          18828       17250           1.19            1.81
+  l2In          264664      265520           0.14            0.18
+
+== parsec-fluidanimate-16w (17 cores)
+                                          ruby       unified    diff
+  host s                                4135.4        2033.1   -50.8%
+  end cycles (max over cores)      1.87269e+08   1.87611e+08    +0.2%
+  cpu0 cycles                      1.87269e+08   1.87611e+08    +0.2%
+  cpu1 cycles                      1.54238e+08   1.54599e+08    +0.2%
+  cpu2 cycles                      1.54238e+08   1.54599e+08    +0.2%
+  cpu3 cycles                      1.54238e+08   1.54598e+08    +0.2%
+  cpu4 cycles                      1.54238e+08   1.54598e+08    +0.2%
+  cpu5 cycles                      1.54238e+08   1.54598e+08    +0.2%
+  cpu6 cycles                      1.54238e+08   1.54599e+08    +0.2%
+  cpu7 cycles                      1.54238e+08   1.54598e+08    +0.2%
+  cpu8 cycles                      1.54238e+08   1.54599e+08    +0.2%
+  cpu9 cycles                      1.54238e+08   1.54598e+08    +0.2%
+  cpu10 cycles                     1.54238e+08   1.54598e+08    +0.2%
+  cpu11 cycles                     1.54238e+08   1.54598e+08    +0.2%
+  cpu12 cycles                     1.54238e+08   1.54598e+08    +0.2%
+  cpu13 cycles                     1.54238e+08   1.54598e+08    +0.2%
+  cpu14 cycles                     1.54238e+08   1.54598e+08    +0.2%
+  cpu15 cycles                     1.54238e+08   1.54598e+08    +0.2%
+  cpu16 cycles                     1.54238e+08   1.54599e+08    +0.2%
+  L3 in CleanUnique n                   147540        147334    -0.1%
+     mean lat (L3 cy)                    26.24         25.93    -1.2%
+  L3 in CleanUnique_Stale n                 41            66   +61.0%
+     mean lat (L3 cy)                     9.07          9.27    +2.2%
+  L3 in Evict n                          34857         34348    -1.5%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in LocalHN_Eviction n              153144        153044    -0.1%
+     mean lat (L3 cy)                    19.04         19.18    +0.8%
+  L3 in ReadNotSharedDirty n            333735        333008    -0.2%
+     mean lat (L3 cy)                    53.24         53.63    +0.7%
+  L3 in ReadUnique_PoC n                308918        308845    -0.0%
+     mean lat (L3 cy)                    80.38         80.40    +0.0%
+  L3 in WriteBackFull n                 524300        524188    -0.0%
+     mean lat (L3 cy)                    21.86         21.31    -2.5%
+  L3 out SendReadNoSnp n                413578        413484    -0.0%
+     mean lat (L3 cy)                    62.70         62.72    +0.0%
+  L3 out SendWriteNoSnp n               139522        139419    -0.1%
+     mean lat (L3 cy)                    11.92         12.10    +1.6%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp          3839574     3834213           0.68            0.87
+  dDown        2351074     2348211           1.00            1.33
+  iUp            56087       54884           0.00            0.00
+  iDown          56087       54884           1.11            1.66
+  l2In         5976624     5967359           0.31            0.32
+
+== parsec-streamcluster-8w (17 cores)
+                                          ruby       unified    diff
+  host s                                1449.0         471.3   -67.5%
+  end cycles (max over cores)      6.26272e+07   6.28297e+07    +0.3%
+  cpu0 cycles                      6.26272e+07   6.28297e+07    +0.3%
+  cpu1 cycles                      5.52981e+07   5.54836e+07    +0.3%
+  cpu2 cycles                      5.52936e+07   5.54796e+07    +0.3%
+  cpu3 cycles                      5.52936e+07   5.54796e+07    +0.3%
+  cpu4 cycles                      5.52935e+07   5.54795e+07    +0.3%
+  cpu5 cycles                      5.52934e+07   5.54794e+07    +0.3%
+  cpu6 cycles                      5.52934e+07   5.54794e+07    +0.3%
+  cpu7 cycles                      5.52933e+07   5.54792e+07    +0.3%
+  cpu8 cycles                      5.52933e+07   5.54793e+07    +0.3%
+  cpu9 cycles                      6.22404e+07    6.2443e+07    +0.3%
+  cpu10 cycles                     6.22375e+07   6.24401e+07    +0.3%
+  cpu11 cycles                      6.2238e+07   6.24406e+07    +0.3%
+  cpu12 cycles                     6.22379e+07   6.24405e+07    +0.3%
+  cpu13 cycles                     6.22378e+07   6.24405e+07    +0.3%
+  cpu14 cycles                     6.22377e+07   6.24404e+07    +0.3%
+  cpu15 cycles                     6.22376e+07   6.24403e+07    +0.3%
+  cpu16 cycles                     6.22376e+07   6.24403e+07    +0.3%
+  L3 in CleanUnique n                    66211         66580    +0.6%
+     mean lat (L3 cy)                    39.20         39.29    +0.2%
+  L3 in CleanUnique_Stale n               4474          5210   +16.5%
+     mean lat (L3 cy)                     8.38          8.34    -0.5%
+  L3 in Evict n                          20432         20348    -0.4%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n            110103        110413    +0.3%
+     mean lat (L3 cy)                    45.13         44.94    -0.4%
+  L3 in ReadUnique_PoC n                 19440         19752    +1.6%
+     mean lat (L3 cy)                    61.75         61.43    -0.5%
+  L3 in WriteBackFull n                   7937          7956    +0.2%
+     mean lat (L3 cy)                    20.93         20.93    +0.0%
+  L3 out SendReadNoSnp n                 21399         21399    +0.0%
+     mean lat (L3 cy)                    63.21         63.05    -0.3%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp          3476092     3468867           0.19            0.28
+  dDown        3065950     3063536           1.01            1.47
+  iUp            18434       18415           0.00            0.00
+  iDown          18433       18415           1.23            1.84
+  l2In         4004544     4000648           0.01            0.04
+
+== parsec-streamcluster-16w (33 cores)
+                                          ruby       unified    diff
+  host s                                1851.2         835.6   -54.9%
+  end cycles (max over cores)      4.24527e+07   4.25911e+07    +0.3%
+  cpu0 cycles                      4.24527e+07   4.25911e+07    +0.3%
+  cpu1 cycles                      3.50603e+07   3.51743e+07    +0.3%
+  cpu2 cycles                      3.50555e+07   3.51694e+07    +0.3%
+  cpu3 cycles                      3.50554e+07   3.51693e+07    +0.3%
+  cpu4 cycles                      3.50556e+07   3.51697e+07    +0.3%
+  cpu5 cycles                       3.5056e+07     3.517e+07    +0.3%
+  cpu6 cycles                      3.50558e+07   3.51699e+07    +0.3%
+  cpu7 cycles                      3.50557e+07   3.51696e+07    +0.3%
+  cpu8 cycles                      3.50555e+07   3.51695e+07    +0.3%
+  cpu9 cycles                      3.50552e+07   3.51692e+07    +0.3%
+  cpu10 cycles                     3.50559e+07   3.51696e+07    +0.3%
+  cpu11 cycles                     3.50553e+07   3.51692e+07    +0.3%
+  cpu12 cycles                     3.50554e+07   3.51693e+07    +0.3%
+  cpu13 cycles                     3.50557e+07   3.51698e+07    +0.3%
+  cpu14 cycles                     3.50557e+07   3.51698e+07    +0.3%
+  cpu15 cycles                     3.50556e+07   3.51695e+07    +0.3%
+  cpu16 cycles                     3.50559e+07   3.51697e+07    +0.3%
+  cpu17 cycles                     4.20584e+07   4.21946e+07    +0.3%
+  cpu18 cycles                     4.20565e+07   4.21927e+07    +0.3%
+  cpu19 cycles                     4.20558e+07    4.2192e+07    +0.3%
+  cpu20 cycles                     4.20569e+07   4.21931e+07    +0.3%
+  cpu21 cycles                     4.20559e+07   4.21921e+07    +0.3%
+  cpu22 cycles                     4.20566e+07   4.21928e+07    +0.3%
+  cpu23 cycles                      4.2056e+07   4.21922e+07    +0.3%
+  cpu24 cycles                     4.20567e+07   4.21929e+07    +0.3%
+  cpu25 cycles                     4.20561e+07   4.21923e+07    +0.3%
+  cpu26 cycles                     4.20568e+07    4.2193e+07    +0.3%
+  cpu27 cycles                     4.20562e+07   4.21924e+07    +0.3%
+  cpu28 cycles                      4.2057e+07   4.21931e+07    +0.3%
+  cpu29 cycles                     4.20563e+07   4.21925e+07    +0.3%
+  cpu30 cycles                     4.20571e+07   4.21933e+07    +0.3%
+  cpu31 cycles                     4.20564e+07   4.21926e+07    +0.3%
+  cpu32 cycles                     4.20558e+07   4.21919e+07    +0.3%
+  L3 in CleanUnique n                    78255         79015    +1.0%
+     mean lat (L3 cy)                    39.99         40.18    +0.5%
+  L3 in CleanUnique_Stale n               5354          6182   +15.5%
+     mean lat (L3 cy)                     8.71          8.63    -1.0%
+  L3 in Evict n                          19542         19517    -0.1%
+     mean lat (L3 cy)                     3.00          3.00    +0.0%
+  L3 in ReadNotSharedDirty n            132057        132830    +0.6%
+     mean lat (L3 cy)                    44.96         44.94    -0.0%
+  L3 in ReadUnique_PoC n                 25464         25802    +1.3%
+     mean lat (L3 cy)                    64.93         65.02    +0.1%
+  L3 in WriteBackFull n                   8061          8072    +0.1%
+     mean lat (L3 cy)                    20.96         20.88    -0.4%
+  L3 out SendReadNoSnp n                 21977         21977    +0.0%
+     mean lat (L3 cy)                    63.18         63.60    +0.7%
+  link       ruby msgs  model msgs  ruby wait/msg  model wait/msg
+  dUp          2435548     2422312           0.21            0.30
+  dDown        2141248     2133702           0.98            1.43
+  iUp            25481       25502           0.00            0.00
+  iDown          25479       25502           1.30            1.96
+  l2In         3074684     3067180           0.02            0.05
+
