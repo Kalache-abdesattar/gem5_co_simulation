@@ -128,6 +128,7 @@ static int fraser_remove(int64_t key)
     if (faa32(&succs[0]->deleted, 1) == 0) {
         mark_node_ptrs(succs[0]);
         fraser_search(key, NULL, NULL);     /* physically unlink */
+        conc_faa64(&size, -1);              /* as the insert counts it */
         return 1;
     }
     return 0;
