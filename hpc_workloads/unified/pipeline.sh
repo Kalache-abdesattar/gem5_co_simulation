@@ -10,12 +10,15 @@
 #               workloads simulate at once
 #   MIN_FREE_GB a capture is stopped if the trace disk drops below this
 #               (default 8)
+#   CAPTURE_GB  a capture starts only with this much free (default 18), or
+#               once no earlier workload's runs (holding its trace) are left
 # Log: $RUNS/pipeline.log; capture logs $RUNS/<wl>/capture.log.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/../env.sh"
 export RUNS=${RUNS:-$here/../runs/unified}
 LEGS=${LEGS:-ruby unified}
 MIN_FREE_GB=${MIN_FREE_GB:-8}
+CAPTURE_GB=${CAPTURE_GB:-18}
 LOG=$RUNS/pipeline.log
 mkdir -p "$RUNS"
 
@@ -79,6 +82,9 @@ for wl in "$@"; do
   if [ -s "$TRACE_ROOT/$wl/tiny/elastic/cpu0.inst.trace.gz" ]; then
     log "$wl: trace exists (kept), not recapturing"; mine=0
   else
+    while [ "$(free_gb)" -lt "$CAPTURE_GB" ] && [ "$(jobs -rp | wc -l)" -gt 0 ]; do
+      wait -n
+    done
     log "$wl: capture (free $(free_gb) GB)"
     if ! capture "$wl"; then
       log "$wl: capture FAILED (see $RUNS/$wl/capture.log)"; continue

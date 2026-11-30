@@ -1,0 +1,68 @@
+Ruby's sensitivity to small DRAM latency changes vs UnifiedRNF's error, PARSEC
+16 workers (17-33 cores), hpc_workloads/unified/noise.sh (2026-11-28/29).
+Each workload: one capture, replayed with both models at DRAM static backend
+latency offsets of -1, -0.5, 0, +0.5, +1 ns (10 ns nominal; replay_chi.py
+--mem-latency-offset-ps). gem5 with the HN-F SnpResp_I fallback guard.
+
+The offsets shift Ruby's cycles mostly monotonically, so "ruby spread" is
+Ruby's sensitivity to +-1 ns more than random noise. Unified's error at the
+same offset ("diff") is a stable bias per workload, not noise.
+
+Cycle change from -1 ns to +1 ns (latency sensitivity of each model):
+  parsec-swaptions-16w       ruby +0.324%  unified +0.418%
+  parsec-canneal-16w         ruby +0.156%  unified +0.219%
+  parsec-blackscholes-16w    ruby +0.064%  unified +0.071%
+  parsec-streamcluster-16w   ruby +0.147%  unified +0.148%
+  parsec-fluidanimate-16w    ruby +0.758%  unified +0.801%
+
+Capture-to-capture variation (offset 0, Ruby; these captures vs the ones in
+unified_vs_ruby_8w16w.txt): micro-ops within 0.01% and cycles within 0.1%,
+except canneal (-0.17% micro-ops, +2.0% cycles): its annealing swaps depend
+on thread interleaving, so each capture is a different execution.
+
+== parsec-swaptions-16w
+   offset ps          ruby       unified     diff
+       -1000      11875913      11876791   +0.01%
+        -500      11879861      11895301   +0.13%
+          +0      11893165      11898079   +0.04%
+        +500      11902941      11916877   +0.12%
+       +1000      11914463      11926555   +0.10%
+
+== parsec-canneal-16w
+   offset ps          ruby       unified     diff
+       -1000      39248311      39336181   +0.22%
+        -500      39288819      39371683   +0.21%
+          +0      39305929      39389845   +0.21%
+        +500      39311993      39408163   +0.24%
+       +1000      39309769      39422609   +0.29%
+
+== parsec-blackscholes-16w
+   offset ps          ruby       unified     diff
+       -1000      84218619      84187067   -0.04%
+        -500      84229677      84203849   -0.03%
+          +0      84242315      84206817   -0.04%
+        +500      84261551      84224481   -0.04%
+       +1000      84272467      84246809   -0.03%
+
+== parsec-streamcluster-16w
+   offset ps          ruby       unified     diff
+       -1000      42443819      42567651   +0.29%
+        -500      42468255      42587565   +0.28%
+          +0      42467397      42597095   +0.31%
+        +500      42478551      42622633   +0.34%
+       +1000      42506073      42630509   +0.29%
+
+== parsec-fluidanimate-16w
+   offset ps          ruby       unified     diff
+       -1000     186532967     186823143   +0.16%
+        -500     187208927     187534861   +0.17%
+          +0     187313913     187585309   +0.14%
+        +500     187921433     188200815   +0.15%
+       +1000     187953009     188325391   +0.20%
+
+workload                   offsets  ruby spread  ruby sd  unif |err| mean    max
+parsec-swaptions-16w             5        0.32%    0.12%            0.08%  0.13%
+parsec-canneal-16w               5        0.16%    0.06%            0.24%  0.29%
+parsec-blackscholes-16w          5        0.06%    0.02%            0.04%  0.04%
+parsec-streamcluster-16w         5        0.15%    0.05%            0.30%  0.34%
+parsec-fluidanimate-16w          5        0.76%    0.28%            0.16%  0.20%

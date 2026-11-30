@@ -96,20 +96,25 @@ def report(wl, brief, ref, test):
         print(f"  {name:8s}{a[0]:12.0f}{b[0]:12.0f}{(a[1]/a[0] if a[0] else 0):15.2f}{(b[1]/b[0] if b[0] else 0):16.2f}")
     print()
 
-ap = argparse.ArgumentParser(usage=__doc__.splitlines()[0])
-ap.add_argument("--brief", action="store_true")
-ap.add_argument("--ref", default="ruby")
-ap.add_argument("--test", default="unified")
-ap.add_argument("workloads", nargs="+")
-a = ap.parse_args()
-brief = a.brief
-rows = [x for x in (report(w, brief, a.ref, a.test) for w in a.workloads) if x]
-if brief:
-    print(f"{'workload':26s}{'cores':>6s}{'ruby cycles':>14s}{'unified':>14s}{'diff':>9s}"
-          f"{'L3 reqs diff':>14s}{'host ruby':>11s}{'host unif':>11s}")
-    for wl, n, er, eu, hr, hu, r, u in rows:
-        def l3n(d):
-            return sum(v for k, v in d.items()
-                       if re.match(re.escape(L3) + r"inTransLatHist\.\w+::samples$", k))
-        print(f"{wl:26s}{n:6d}{er:14.0f}{eu:14.0f}{pct(er, eu):>9s}"
-              f"{pct(l3n(r), l3n(u)):>14s}{hr:11.1f}{hu:11.1f}")
+def main():
+    ap = argparse.ArgumentParser(usage=__doc__.splitlines()[0])
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("--ref", default="ruby")
+    ap.add_argument("--test", default="unified")
+    ap.add_argument("workloads", nargs="+")
+    a = ap.parse_args()
+    brief = a.brief
+    rows = [x for x in (report(w, brief, a.ref, a.test) for w in a.workloads) if x]
+    if brief:
+        print(f"{'workload':26s}{'cores':>6s}{'ruby cycles':>14s}{'unified':>14s}{'diff':>9s}"
+              f"{'L3 reqs diff':>14s}{'host ruby':>11s}{'host unif':>11s}")
+        for wl, n, er, eu, hr, hu, r, u in rows:
+            def l3n(d):
+                return sum(v for k, v in d.items()
+                           if re.match(re.escape(L3) + r"inTransLatHist\.\w+::samples$", k))
+            print(f"{wl:26s}{n:6d}{er:14.0f}{eu:14.0f}{pct(er, eu):>9s}"
+                  f"{pct(l3n(r), l3n(u)):>14s}{hr:11.1f}{hu:11.1f}")
+
+
+if __name__ == "__main__":
+    main()
