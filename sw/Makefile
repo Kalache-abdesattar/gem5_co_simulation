@@ -45,7 +45,7 @@ TRACES  := $(TESTS:%=build/%.trace)
 BM_TESTS  := bm_stream bm_vvadd bm_matmul bm_spmv bm_gemm bm_jacobi2d
 BM_CFLAGS := $(CFLAGS) -DPITON_NUMTILES=$(HARTS)
 
-.PHONY: all clean load disasm trace mt mt_trace mt_disasm bm bm_disasm ds ds_disasm app app_disasm
+.PHONY: all clean load disasm trace mt mt_trace mt_disasm bm bm_disasm ds ds_disasm app app_disasm rv
 
 all: $(BINS)
 
@@ -120,6 +120,16 @@ build/ds_%.bin: build/ds_%.elf
 
 build/ds_%.dis: build/ds_%.elf
 	$(OBJDUMP) -d -S $< > $@
+
+# ── gem5's RISC-V harts over the RTL HN-F ─────────────────────────────────────
+# Every program of tests/ for HARTS harts, the ported suites too (pb_ PolyBench,
+# sp_ SPLASH-2, npb_ NAS, ps_ PARSEC, as_ ASCYLIB and OPTIK, sb_ Synchrobench),
+# into ../chi_vip/build/hnf_programs/rv$(HARTS), as
+# ../chi_vip/test/hnf_programs/build_rv.sh builds them; run_rv.sh there runs
+# them. `make rv HARTS=8`, or `make rv HARTS=4 RV=as_*` for some.
+RV ?= all
+rv:
+	../chi_vip/test/hnf_programs/build_rv.sh $(HARTS) '$(RV)'
 
 # ── Application/kernel benchmarks ─────────────────────────────────────────────
 # Real application patterns the data-structure tests miss: ordered multi-lock

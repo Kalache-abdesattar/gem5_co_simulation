@@ -11,7 +11,8 @@
 #
 # The programs of sw/tests: test_ (one hart), mt_, ds_, app_, bm_, and the
 # ported suites, each checking itself (sw/include/bench.h): pb_ PolyBench/C,
-# sp_ SPLASH-2, npb_ NAS Parallel Benchmarks, ps_ PARSEC, as_ ASCYLIB.
+# sp_ SPLASH-2, npb_ NAS Parallel Benchmarks, ps_ PARSEC, as_ ASCYLIB (and its
+# OPTIK structures, as_*optik*), sb_ Synchrobench.
 #
 # DS_N (16) and NRUNS (litmus iterations, 20) keep the runs short: a co-simulated
 # run is slow. JOBS (4) litmus tests are compiled at once.
@@ -48,7 +49,7 @@ else
     rm -f "$OUT/$n.elf"                    # no stale program if this build fails
     # The ported benchmarks (bench.h): -O2, their own sizes, their data and
     # the stacks above tohost (link_big.ld).
-    case $n in pb_*|sp_*|npb_*|ps_*|as_*)
+    case $n in pb_*|sp_*|npb_*|ps_*|as_*|sb_*)
       $CC ${F/-O1/-O2} -T"$SW/include/link_big.ld" -o "$OUT/$n.elf" "$c" $CRT -lgcc || { echo "no build: $n"; fail=1; }
       continue ;;
     esac
