@@ -48,9 +48,12 @@ else
     case $n in test_*) [ "$H" = 1 ] || continue ;; mt_*) [ "$H" = 2 ] || continue ;; *) [ "$H" = 1 ] && continue ;; esac
     rm -f "$OUT/$n.elf"                    # no stale program if this build fails
     # The ported benchmarks (bench.h): -O2, their own sizes, their data and
-    # the stacks above tohost (link_big.ld).
+    # the stacks above tohost (link_big.ld). -O2 would turn syscalls.c's
+    # memset and memcpy loops into calls to themselves (an unaligned one then
+    # recurses until the stack runs into the code); riscv-tests builds with
+    # -fno-tree-loop-distribute-patterns for that, and so do these.
     case $n in pb_*|sp_*|npb_*|ps_*|as_*|sb_*)
-      $CC ${F/-O1/-O2} -T"$SW/include/link_big.ld" -o "$OUT/$n.elf" "$c" $CRT -lgcc || { echo "no build: $n"; fail=1; }
+      $CC ${F/-O1/-O2 -fno-tree-loop-distribute-patterns} -T"$SW/include/link_big.ld" -o "$OUT/$n.elf" "$c" $CRT -lgcc || { echo "no build: $n"; fail=1; }
       continue ;;
     esac
     $CC $F -DN="${DS_N:-16}" $L -o "$OUT/$(basename "$c" .c).elf" "$c" $CRT -lgcc 2>/dev/null \
